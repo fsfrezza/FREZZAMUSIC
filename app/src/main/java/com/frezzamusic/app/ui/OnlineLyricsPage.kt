@@ -74,11 +74,17 @@ import java.util.Locale
             Text(message, Modifier.padding(16.dp))
             TextButton(onClick = { retry++ }) { Text("Tentar novamente") }
         }
-        if (cues.isNotEmpty()) {
-            val current = SubtitleFormat.current(cues, pos)
-            val focus = if (current >= 0) current else cues.indexOfLast { it.startMs <= pos }.coerceAtLeast(0)
-            key(track?.id, selected?.id) {
-                Box(Modifier.weight(1f)) { SyncedLyricsView(cues.map { it.text }, current, focus) }
+        val subtitle = selected
+        if (track != null && subtitle != null && cues.isNotEmpty()) {
+            LyricsPlaybackPosition(track, subtitle.language, pos, { time ->
+                cues.getOrNull(SubtitleFormat.current(cues, time))?.text
+            }) { adjustedPosition, edit ->
+                TextButton(onClick = edit, modifier = Modifier.align(Alignment.End)) { Text("Sincronizar letra") }
+                val current = SubtitleFormat.current(cues, adjustedPosition)
+                val focus = if (current >= 0) current else cues.indexOfLast { it.startMs <= adjustedPosition }.coerceAtLeast(0)
+                key(track.id, subtitle.id) {
+                    Box(Modifier.weight(1f)) { SyncedLyricsView(cues.map { it.text }, current, focus) }
+                }
             }
         } else if (!loading) Box(Modifier.weight(1f)) { LocalLyricsPage(track, pos) }
     }

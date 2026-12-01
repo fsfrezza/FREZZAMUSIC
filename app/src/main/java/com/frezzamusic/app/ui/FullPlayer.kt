@@ -138,17 +138,16 @@ import kotlinx.coroutines.delay
 }
 @Composable internal fun LocalLyricsPage(t: Track?, pos: Long) {
  val lrc = t?.lrc
- var offset by remember(t?.id) { mutableLongStateOf(0L) }
- if (!lrc.isNullOrBlank()) {
+ if (t != null && !lrc.isNullOrBlank()) {
   val lines = remember(lrc) { LrcParser.parse(lrc) }
-  val current = LrcParser.current(lines, (pos + offset).coerceAtLeast(0))
   Column(Modifier.fillMaxSize()) {
-   Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-    IconButton({ offset -= 500 }) { Icon(Icons.Default.Remove, "-0,5 s") }
-    Text("Sincronia " + (if (offset >= 0) "+" else "") + (offset / 1000.0) + "s")
-    IconButton({ offset += 500 }) { Icon(Icons.Default.Add, "+0,5 s") }
+   LyricsPlaybackPosition(t, "embedded", pos, { time ->
+    lines.getOrNull(LrcParser.current(lines, time))?.text
+   }) { adjustedPosition, edit ->
+    TextButton(onClick = edit, modifier = Modifier.align(Alignment.End)) { Text("Sincronizar letra") }
+    val current = LrcParser.current(lines, adjustedPosition)
+    key(t.id, lrc) { Box(Modifier.weight(1f)) { SyncedLyricsView(lines.map { it.text }, current) } }
    }
-   key(t?.id, lrc) { Box(Modifier.weight(1f)) { SyncedLyricsView(lines.map { it.text }, current) } }
   }
  } else Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
   Text(t?.lyrics ?: "Nenhuma letra disponível para esta faixa.", Modifier.padding(24.dp))

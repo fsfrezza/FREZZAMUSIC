@@ -205,12 +205,14 @@ fun FrezzaMusicApp(repo: FolderMusicRepository, sharedUri: Uri?, consumeSharedUr
     }
 
     val appUpdates = remember { AppUpdateRepository() }
+    val updateInstaller = remember(context) { AppUpdateInstaller(context) }
+    var downloadingUpdate by remember { mutableStateOf(false) }
     var pendingAppUpdate by remember { mutableStateOf<AppRelease?>(null) }
     var checkingAppUpdate by remember { mutableStateOf(false) }
     var appUpdateStatus by remember { mutableStateOf("") }
     var offeredAppVersion by remember { mutableIntStateOf(0) }
     suspend fun checkAppUpdate(manual: Boolean = false) {
-        if (checkingAppUpdate) return
+        if (checkingAppUpdate || downloadingUpdate) return
         checkingAppUpdate = true
         if (manual) appUpdateStatus = "Verificando nova versão…"
         try {
@@ -226,17 +228,65 @@ fun FrezzaMusicApp(repo: FolderMusicRepository, sharedUri: Uri?, consumeSharedUr
     }
     val checkAppUpdateManually: () -> Unit = { editScope.launch { checkAppUpdate(manual = true) }; Unit }
     pendingAppUpdate?.let { release ->
-        AlertDialog(onDismissRequest = { pendingAppUpdate = null },
+        AlertDialog(
+            onDismissRequest = { if (!downloadingUpdate) pendingAppUpdate = null },
             title = { Text("Nova versão disponível") },
-            text = { Text("A versão ${release.versionName} está disponível. Deseja baixar e atualizar? O Android pedirá sua confirmação para instalar. Suas músicas e configurações serão mantidas na atualização.") },
-            confirmButton = { TextButton(onClick = {
-                try {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(release.downloadUrl)))
-                    pendingAppUpdate = null
-                    appUpdateStatus = "Após baixar o APK, abra o arquivo e confirme a atualização no Android."
-                } catch (_: Exception) { appUpdateStatus = "Não foi possível abrir o download. Tente novamente."; pendingAppUpdate = null }
-            }) { Text("Atualizar") } },
-            dismissButton = { TextButton(onClick = { pendingAppUpdate = null }) { Text("Depois") } })
+            text = {
+                if (downloadingUpdate) {
+                    Column {
+                        Text("Baixando e verificando o APK…")
+                        LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 12.dp))
+                    }
+                } else {
+                    Text("A versão ${release.versionName} está disponível. Se o Android pedir autorização para instalar apps desta fonte, habilite-a e volte para tocar em Baixar e atualizar. Seus dados serão mantidos.")
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !downloadingUpdate, onClick = {
+                    if (!context.packageManager.canRequestPackageInstalls()) {
+                        val settings = Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)
+                            .setData(Uri.parse("package:${context.packageName}"))
+                        try {
+                            context.startActivity(settings)
+                        } catch (_: android.content.ActivityNotFoundException) {
+                            appUpdateStatus = "Abra o APK pelo Drive para atualizar."
+                            pendingAppUpdate = null
+                        }
+                        return@TextButton
+                    }
+                    downloadingUpdate = true
+                    editScope.launch {
+                        try {
+                            val install = updateInstaller.prepare(release)
+                            context.startActivity(install)
+                            pendingAppUpdate = null
+                            appUpdateStatus = "Confirme a atualização no Android."
+                        } catch (error: kotlinx.coroutines.CancellationException) {
+                            throw error
+                        } catch (_: Exception) {
+                            pendingAppUpdate = null
+                            appUpdateStatus = "Não foi possível preparar a atualização. Confira a conexão e tente novamente."
+                        } finally {
+                            downloadingUpdate = false
+                        }
+                    }
+                }) { Text("Baixar e atualizar") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(enabled = !downloadingUpdate, onClick = {
+                        try {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(release.downloadUrl)))
+                            pendingAppUpdate = null
+                        } catch (_: android.content.ActivityNotFoundException) {
+                            pendingAppUpdate = null
+                            appUpdateStatus = "Não foi possível abrir o download no Drive."
+                        }
+                    }) { Text("Abrir no Drive") }
+                    TextButton(enabled = !downloadingUpdate, onClick = { pendingAppUpdate = null }) { Text("Depois") }
+                }
+            }
+        )
     }
 
     suspend fun refreshLibrary(online: Boolean = false) {
