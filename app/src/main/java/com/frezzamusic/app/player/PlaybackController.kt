@@ -153,10 +153,14 @@ class PlaybackController(
         }
     }
 
-    private suspend fun toItem(t: Track, purchasedIds: Set<String>): MediaItem {
+    internal suspend fun audioUri(t: Track, purchasedIds: Set<String> = emptySet()): String {
         val purchasedUri = if (t.remote && t.id in purchasedIds)
             purchasedStorage?.localFile(t.id)?.toURI()?.toString() else null
-        val u = if (t.remote) purchasedUri ?: offline.localUri(t) ?: resolver.resolve(t).url else t.uri
+        return if (t.remote) purchasedUri ?: offline.localUri(t) ?: resolver.resolve(t).url else t.uri
+    }
+
+    private suspend fun toItem(t: Track, purchasedIds: Set<String>): MediaItem {
+        val u = audioUri(t, purchasedIds)
         return MediaItem.Builder()
             .setMediaId(t.id)
             .setUri(u)

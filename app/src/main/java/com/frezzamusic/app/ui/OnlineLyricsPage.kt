@@ -21,7 +21,7 @@ import com.frezzamusic.app.model.Track
 import kotlinx.coroutines.CancellationException
 import java.util.Locale
 
-@Composable internal fun LyricsPage(track: Track?, pos: Long) {
+@Composable internal fun LyricsPage(track: Track?, pos: Long, audioUri: suspend (Track) -> String) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { context.getSharedPreferences("subtitle_language", 0) }
     var languages by remember(track?.id) { mutableStateOf<List<OnlineSubtitle>>(emptyList()) }
@@ -76,16 +76,14 @@ import java.util.Locale
         }
         val subtitle = selected
         if (track != null && subtitle != null && cues.isNotEmpty()) {
-            LyricsPlaybackPosition(track, subtitle.language, pos, { time ->
-                cues.getOrNull(SubtitleFormat.current(cues, time))?.text
-            }) { adjustedPosition, edit ->
+            LyricsPlaybackPosition(track, subtitle.language, pos, cues, audioUri) { activeCues, adjustedPosition, edit ->
                 TextButton(onClick = edit, modifier = Modifier.align(Alignment.End)) { Text("Sincronizar letra") }
-                val current = SubtitleFormat.current(cues, adjustedPosition)
-                val focus = if (current >= 0) current else cues.indexOfLast { it.startMs <= adjustedPosition }.coerceAtLeast(0)
+                val current = SubtitleFormat.current(activeCues, adjustedPosition)
+                val focus = if (current >= 0) current else activeCues.indexOfLast { it.startMs <= adjustedPosition }.coerceAtLeast(0)
                 key(track.id, subtitle.id) {
                     Box(Modifier.weight(1f)) { SyncedLyricsView(cues.map { it.text }, current, focus) }
                 }
             }
-        } else if (!loading) Box(Modifier.weight(1f)) { LocalLyricsPage(track, pos) }
+        } else if (!loading) Box(Modifier.weight(1f)) { LocalLyricsPage(track, pos, audioUri) }
     }
 }
