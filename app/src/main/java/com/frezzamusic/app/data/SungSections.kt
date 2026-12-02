@@ -94,13 +94,19 @@ internal object SungSections {
             if (cue.text.isBlank()) continue
             val previous = proposed.getOrNull(index - 1)?.startMs ?: -1
             val next = cues.getOrNull(index + 1)?.startMs ?: Long.MAX_VALUE
-            val expected = cue.startMs - offset
-            val section = sections.filter {
-                val start = it.startMs + offset
-                (index == 0 || start > previous + 200) && start >= 0 && start < next - 200 && abs(it.startMs - expected) <= 1800
-            }.minByOrNull { abs(it.startMs - expected) } ?: continue
-            val start = (section.startMs + offset).coerceAtLeast(0)
-            val end = minOf(section.endMs + offset, next).coerceAtLeast(start + 100)
+            val expectedStart = cue.startMs - offset
+            val expectedEnd = if (cue.endMs == Long.MAX_VALUE) null else cue.endMs - offset
+            val start = sections.asSequence().map { it.startMs }
+                .filter { abs(it - expectedStart) <= 1500 && it + offset > previous &&
+                    it + offset >= 0 && it + offset <= next - 200 }
+                .minByOrNull { abs(it - expectedStart) }?.plus(offset) ?: cue.startMs
+            // A sung passage may cover multiple lines. Match the end near this line's
+            // existing endpoint independently, without extending into the next line.
+            val end = if (expectedEnd == null) cue.endMs else sections.asSequence().map { it.endMs }
+                .filter { abs(it - expectedEnd) <= 1100 && it + offset >= start + 200 && it + offset <= next }
+                .minByOrNull { abs(it - expectedEnd) }?.plus(offset)
+                ?: maxOf(start + 100, cue.endMs + start - cue.startMs).coerceAtMost(next)
+            if (end <= start || (start == cue.startMs && end == cue.endMs)) continue
             proposed[index] = cue.copy(startMs = start, endMs = end)
             matched++
         }
@@ -153,16 +159,20 @@ internal object SungSections {
             val sections = mutableListOf<SungSection>()
             var start = -1
             var last = -1
+            var strongFrames = 0
             for (index in scores.indices) {
-                if (scores[index] <= threshold) continue
+                val score = scores[index]
+                if (score <= threshold * .55) continue
                 if (index - last > 5 && start >= 0) {
-                    if (last - start >= 4) sections += SungSection(start * 40L, (last + 1) * 40L)
+                    if (last - start >= 4 && strongFrames >= 3) sections += SungSection(start * 40L, (last + 1) * 40L)
                     start = -1
+                    strongFrames = 0
                 }
                 if (start < 0) start = index
+                if (score >= threshold) strongFrames++
                 last = index
             }
-            if (start >= 0 && last - start >= 4) sections += SungSection(start * 40L, (last + 1) * 40L)
+            if (start >= 0 && last - start >= 4 && strongFrames >= 3) sections += SungSection(start * 40L, (last + 1) * 40L)
             return sections
         }
     }

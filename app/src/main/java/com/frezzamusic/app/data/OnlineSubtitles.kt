@@ -11,7 +11,7 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 internal data class SubtitleCue(val startMs: Long, val endMs: Long, val text: String)
-internal data class OnlineSubtitle(val id: String, val language: String) {
+internal data class OnlineSubtitle(val id: String, val language: String, val original: Boolean = false) {
     val label: String get() = Locale.forLanguageTag(language).getDisplayName(Locale("pt", "BR")).replaceFirstChar { it.titlecase() }
 }
 internal object SubtitleFormat {
@@ -31,6 +31,12 @@ internal object SubtitleFormat {
     fun current(cues: List<SubtitleCue>, position: Long) = cues.indexOfLast { position >= it.startMs && position < it.endMs }
     fun key(name: String): String = Normalizer.normalize(DriveFolderParser.displayTitle(name), Normalizer.Form.NFD)
         .replace(Regex("\\p{M}+"), "").lowercase(Locale.ROOT).replace(Regex("[^\\p{L}\\p{N}]"), "")
+    fun identify(name: String, title: String, id: String): OnlineSubtitle? {
+        match(name, title)?.let { return OnlineSubtitle(id, it) }
+        val originalName = name.replace(Regex("(?i)[_. -]original(?=[_. -][a-z]{2,3}(?:[-_][a-z]{2})?\\.srt$)"), "")
+        if (originalName == name) return null
+        return match(originalName, title)?.let { OnlineSubtitle(id, it, original = true) }
+    }
     fun match(name: String, title: String): String? {
         val m = Regex("(?i)^(.+?)[_. -]([a-z]{2,3}(?:[-_][a-z]{2})?)\\.srt$").matchEntire(name) ?: return null
         return m.groupValues[2].replace('_', '-').lowercase(Locale.ROOT).takeIf { key(m.groupValues[1]) == key(title) }
@@ -67,8 +73,8 @@ internal object OnlineSubtitles {
         val root = roots[track.artist.lowercase(Locale.ROOT)] ?: return@withContext emptyList()
         val folders = list(root).filter { it.folder && SubtitleFormat.key(it.name) == SubtitleFormat.key(track.album) }
         if (folders.size != 1) return@withContext emptyList()
-        list(folders.single().id).filter { !it.folder }.mapNotNull { file -> SubtitleFormat.match(file.name, track.title)?.let { OnlineSubtitle(file.id, it) } }
-            .sortedBy { it.label }.distinctBy { it.language }
+        list(folders.single().id).filter { !it.folder }.mapNotNull { file -> SubtitleFormat.identify(file.name, track.title, file.id) }
+            .sortedWith(compareByDescending<OnlineSubtitle> { it.original }.thenBy { it.label }).distinctBy { it.language }
     }
     suspend fun load(subtitle: OnlineSubtitle): List<SubtitleCue> = withContext(Dispatchers.IO) {
         SubtitleFormat.parse(read("https://drive.google.com/uc?export=download&id=${subtitle.id}", 1024*1024L)).also {

@@ -36,9 +36,10 @@ import java.util.Locale
         loading = true; error = null
         try {
             languages = OnlineSubtitles.available(t)
-            val preferred = prefs.getString("language", Locale.getDefault().language)
+            val preferred = prefs.getString("language", null)
             selected = languages.firstOrNull { it.language == preferred }
-                ?: languages.firstOrNull { it.language.substringBefore('-') == preferred?.substringBefore('-') }
+                ?: languages.firstOrNull { it.original }
+                ?: languages.firstOrNull { it.language.substringBefore('-') == (preferred ?: Locale.getDefault().language).substringBefore('-') }
                 ?: languages.firstOrNull { it.language == "pt" } ?: languages.firstOrNull()
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { error = "Não foi possível consultar as legendas online. Verifique sua conexão." }
@@ -52,17 +53,22 @@ import java.util.Locale
         catch (_: Exception) { error = "Não foi possível carregar esta legenda. Tente novamente." }
         finally { loading = false }
     }
+    fun label(subtitle: OnlineSubtitle): String = when {
+        subtitle.original -> "Original · ${subtitle.label}"
+        languages.any { it.original } -> "Tradução · ${subtitle.label}"
+        else -> subtitle.label
+    }
     Column(Modifier.fillMaxSize()) {
         if (languages.isNotEmpty()) Box(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp), contentAlignment = Alignment.CenterEnd) {
           Box {
             OutlinedButton(onClick = { menu = true }, shape = RoundedCornerShape(50), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
                 Icon(Icons.Default.Language, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(selected?.label.orEmpty(), style = MaterialTheme.typography.labelLarge)
+                Text(selected?.let(::label).orEmpty(), style = MaterialTheme.typography.labelLarge)
                 Icon(Icons.Default.ArrowDropDown, contentDescription = "Escolher idioma", modifier = Modifier.size(18.dp))
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                languages.forEach { language -> DropdownMenuItem(text = { Text(language.label) }, onClick = {
+                languages.forEach { language -> DropdownMenuItem(text = { Text(label(language)) }, onClick = {
                     selected = language; menu = false; prefs.edit().putString("language", language.language).apply()
                 }) }
             }

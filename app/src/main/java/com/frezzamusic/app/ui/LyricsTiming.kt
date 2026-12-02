@@ -103,7 +103,7 @@ internal fun LyricsPlaybackPosition(
                             analyzing = false
                         }
                     }
-                }) { Text("Sincronizar por pausas") }
+                }) { Text("Sincronizar parte cantada (por pausas)") }
                 if (analyzing) LinearProgressIndicator(Modifier.fillMaxWidth())
                 status?.let { Text(it) }
                 if (draftCues != null && activeCues.isNotEmpty()) {
