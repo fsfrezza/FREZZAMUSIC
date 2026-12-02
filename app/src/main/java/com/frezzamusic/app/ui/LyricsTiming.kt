@@ -31,6 +31,7 @@ internal fun LyricsPlaybackPosition(
     position: Long,
     cues: List<SubtitleCue>,
     audioUri: suspend (Track) -> String,
+    sendCorrection: (suspend (List<SubtitleCue>, Long) -> Unit)? = null,
     content: @Composable (List<SubtitleCue>, Long, () -> Unit) -> Unit
 ) {
     val context = LocalContext.current
@@ -106,6 +107,26 @@ internal fun LyricsPlaybackPosition(
                 }) { Text("Sincronizar parte cantada (por pausas)") }
                 if (analyzing) LinearProgressIndicator(Modifier.fillMaxWidth())
                 status?.let { Text(it) }
+                if (sendCorrection != null) TextButton(
+                    enabled = !analyzing && (activeCues != cues || draftOffset != 0L),
+                    onClick = {
+                        analyzing = true
+                        status = "Preparando os SRTs de todos os idiomas…"
+                        val offset = draftOffset
+                        analysisJob = scope.launch {
+                            try {
+                                sendCorrection(activeCues, offset)
+                                status = "Confira os anexos e confirme o envio no aplicativo de e-mail."
+                            } catch (error: CancellationException) {
+                                throw error
+                            } catch (_: Exception) {
+                                status = "Não foi possível preparar todos os SRTs. Tente novamente."
+                            } finally {
+                                analyzing = false
+                            }
+                        }
+                    }
+                ) { Text("Enviar correção para FREZZAMUSIC") }
                 if (draftCues != null && activeCues.isNotEmpty()) {
                     val verse = selectedVerse.coerceIn(activeCues.indices)
                     val cue = activeCues[verse]

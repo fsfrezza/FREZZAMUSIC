@@ -11,9 +11,12 @@ android {
         applicationId = "com.frezzamusic.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10000
+        versionCode = 10001
         versionName = "1.0.0"
         buildConfigField("String", "RANKINGS_API_URL", "\"https://frezzamusic-global-rankings.fondfield256.chatgpt.site\"")
+        val rankingMirror = providers.gradleProperty("frezzamusicRankingsDriveId").orNull.orEmpty()
+        require(rankingMirror.isEmpty() || rankingMirror.matches(Regex("[A-Za-z0-9_-]{20,100}"))) { "Invalid ranking mirror ID" }
+        buildConfigField("String", "RANKINGS_DRIVE_ID", "\"$rankingMirror\"")
         buildConfigField("String", "FIREBASE_API_KEY", "\"" + (providers.gradleProperty("frezzamusicFirebaseApiKey").orNull ?: "") + "\"")
         buildConfigField("String", "FIREBASE_PROJECT_ID", "\"" + (providers.gradleProperty("frezzamusicFirebaseProjectId").orNull ?: "") + "\"")
         buildConfigField("String", "PURCHASE_API_URL", "\"" + (providers.gradleProperty("frezzamusicPurchaseApiUrl").orNull ?: "") + "\"")
@@ -24,6 +27,18 @@ android {
         create("frezzamusic") {
             dimension = "project"
             buildConfigField("String", "FIREBASE_APP_ID", "\"" + (providers.gradleProperty("frezzamusicFirebaseAppId").orNull ?: "") + "\"")
+            val firebaseResources = mapOf(
+                "google_app_id" to "frezzamusicFirebaseAppId",
+                "google_api_key" to "frezzamusicFirebaseApiKey",
+                "project_id" to "frezzamusicFirebaseProjectId",
+                "gcm_defaultSenderId" to "frezzamusicFirebaseSenderId"
+            )
+            val firebaseValues = firebaseResources.mapValues { (_, property) ->
+                providers.gradleProperty(property).orNull.orEmpty()
+            }
+            if (firebaseValues.values.all { it.isNotBlank() }) {
+                firebaseValues.forEach { (name, value) -> resValue("string", name, value) }
+            }
             applicationId = "com.frezzamusic.app"
             resValue("string", "app_name", "FREZZAMUSIC")
             buildConfigField("String", "PROJECT_MODE", "\"FREZZAMUSIC\"")
@@ -110,5 +125,6 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.0")
     implementation("com.google.guava:guava:33.4.0-android")
     implementation("com.google.firebase:firebase-auth:23.2.1")
+    implementation("com.google.firebase:firebase-messaging:24.1.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.1")
 }

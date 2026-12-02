@@ -17,6 +17,7 @@ import com.frezzamusic.app.data.OnlineSubtitle
 import com.frezzamusic.app.data.OnlineSubtitles
 import com.frezzamusic.app.data.SubtitleCue
 import com.frezzamusic.app.data.SubtitleFormat
+import com.frezzamusic.app.data.SubtitleCorrection
 import com.frezzamusic.app.model.Track
 import kotlinx.coroutines.CancellationException
 import java.util.Locale
@@ -82,7 +83,10 @@ import java.util.Locale
         }
         val subtitle = selected
         if (track != null && subtitle != null && cues.isNotEmpty()) {
-            LyricsPlaybackPosition(track, subtitle.language, pos, cues, audioUri) { activeCues, adjustedPosition, edit ->
+            LyricsPlaybackPosition(track, subtitle.language, pos, cues, audioUri, sendCorrection = { edited, offset ->
+                val email = SubtitleCorrection.email(context, track, languages, subtitle, cues, edited, offset)
+                context.startActivity(android.content.Intent.createChooser(email, "Enviar correção por e-mail"))
+            }) { activeCues, adjustedPosition, edit ->
                 TextButton(onClick = edit, modifier = Modifier.align(Alignment.End)) { Text("Sincronizar letra") }
                 val current = SubtitleFormat.current(activeCues, adjustedPosition)
                 val focus = if (current >= 0) current else activeCues.indexOfLast { it.startMs <= adjustedPosition }.coerceAtLeast(0)

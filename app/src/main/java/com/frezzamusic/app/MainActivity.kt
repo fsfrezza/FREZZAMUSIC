@@ -57,7 +57,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (SharedLinkRouter.forward(this, intent.data)) { finish(); return }
-        sharedUri = intent.data
+        sharedUri = intent.data ?: FrezzaNotifications.contentUri(intent)
     }
 
     private lateinit var folders: FolderMusicRepository
@@ -96,7 +96,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         CrashReports.install(applicationContext)
         if (SharedLinkRouter.forward(this, intent?.data)) { finish(); return }
-        sharedUri = intent?.data
+        sharedUri = intent?.data ?: FrezzaNotifications.contentUri(intent)
+        FrezzaNotifications.register(this)
         folders = FolderMusicRepository(this)
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         setContent {
@@ -535,7 +536,7 @@ private fun HomeScreen(local: List<Track>, remote: List<Track>, user: UserLibrar
     LaunchedEffect(remote,rankingRefresh) {
         if(remote.isEmpty()) { rankingStatus="Carregando catálogo para os rankings…"; return@LaunchedEffect }
         while(kotlinx.coroutines.currentCoroutineContext().isActive) {
-            try { rankingSnapshot=rankingsRepository.rankings(remote); rankingStatus="Contagem de todos os ouvintes dos três apps." }
+            try { rankingSnapshot=rankingsRepository.rankings(remote); rankingStatus="Reproduções qualificadas registradas no ranking global." }
             catch(error:kotlinx.coroutines.CancellationException){throw error}
             catch(_:Exception){rankingStatus=if(rankingSnapshot==null) "Não foi possível carregar os rankings. Tente atualizar." else "Sem conexão. Mostrando o último ranking obtido nesta sessão."}
             kotlinx.coroutines.delay(30_000)

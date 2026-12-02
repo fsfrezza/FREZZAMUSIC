@@ -6,6 +6,13 @@ on:
 permissions:
   contents: read
 
+env:
+  ORG_GRADLE_PROJECT_frezzamusicFirebaseAppId: ${{ vars.FREZZAMUSIC_FIREBASE_APP_ID }}
+  ORG_GRADLE_PROJECT_frezzamusicFirebaseApiKey: ${{ vars.FREZZAMUSIC_FIREBASE_API_KEY }}
+  ORG_GRADLE_PROJECT_frezzamusicFirebaseProjectId: ${{ vars.FREZZAMUSIC_FIREBASE_PROJECT_ID }}
+  ORG_GRADLE_PROJECT_frezzamusicFirebaseSenderId: ${{ vars.FREZZAMUSIC_FIREBASE_SENDER_ID }}
+  ORG_GRADLE_PROJECT_frezzamusicRankingsDriveId: ${{ vars.FREZZAMUSIC_RANKINGS_DRIVE_ID }}
+
 jobs:
   deliver:
     runs-on: ubuntu-latest
