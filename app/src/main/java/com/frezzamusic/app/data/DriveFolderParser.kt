@@ -8,14 +8,14 @@ internal data class DriveEntry(val id: String, val name: String, val folder: Boo
 
 /** Public folder listing only; never treats a login/error page as an empty catalog. */
 internal object DriveFolderParser {
-    fun parse(html: String): List<DriveEntry> {
+    fun parse(html: String, requireCompleteListing: Boolean = true): List<DriveEntry> {
         val doc = Jsoup.parse(html)
         if (doc.selectFirst("body.flip-embedded #flip-contents .flip-entries") == null) {
             throw IOException("A pasta não forneceu uma listagem pública válida.")
         }
         val rows = doc.select(".flip-entry")
         // Embedded views do not expose a documented pagination contract.
-        if (rows.size >= 100) throw IOException("Pasta grande demais para confirmar a listagem completa.")
+        if (requireCompleteListing && rows.size >= 100) throw IOException("Pasta grande demais para confirmar a listagem completa.")
         return rows.map { row ->
             val id = row.id().removePrefix("entry-")
             val name = row.selectFirst(".flip-entry-title")?.text().orEmpty()

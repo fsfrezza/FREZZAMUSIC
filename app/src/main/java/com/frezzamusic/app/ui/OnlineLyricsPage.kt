@@ -42,7 +42,7 @@ import java.util.Locale
                 ?: languages.firstOrNull { it.language.substringBefore('-') == (preferred ?: Locale.getDefault().language).substringBefore('-') }
                 ?: languages.firstOrNull { it.language == "pt" } ?: languages.firstOrNull()
         } catch (e: CancellationException) { throw e }
-        catch (_: Exception) { error = "Não foi possível consultar as legendas online. Verifique sua conexão." }
+        catch (_: Exception) { error = "Não foi possível consultar as legendas no Drive." }
         finally { loading = false }
     }
     LaunchedEffect(track?.id, selected?.id, retry) {
@@ -90,6 +90,6 @@ import java.util.Locale
                     Box(Modifier.weight(1f)) { SyncedLyricsView(cues.map { it.text }, current, focus) }
                 }
             }
-        } else if (!loading) Box(Modifier.weight(1f)) { LocalLyricsPage(track, pos, audioUri) }
+        } else if (!loading && (message == null || !track?.lrc.isNullOrBlank() || !track?.lyrics.isNullOrBlank())) Box(Modifier.weight(1f)) { LocalLyricsPage(track, pos, audioUri) }
     }
 }

@@ -36,6 +36,19 @@ class SubtitleFormatTest {
         assertEquals(listOf(SubtitleCue(1050, 2200, "First"), SubtitleCue(2610, 3980, "Second")),
             SungSections.align(cues, sections, 0))
     }
+    @Test fun findsOriginalLyricsInLargeAlbumListing() {
+        val rows = (1..144).joinToString("") { index ->
+            val name = if (index == 122) "02 - Dead Guy (They Called Him Dead)_original_en.srt" else "Other_$index.srt"
+            "<div id='entry-$index' class='flip-entry'><div class='flip-entry-info'>" +
+                "<a href='https://drive.google.com/file/d/$index/view'><div class='flip-entry-title'>$name</div></a></div></div>"
+        }
+        val html = "<body class='flip-embedded'><div id='flip-contents'><div class='flip-entries'>$rows</div></div></body>"
+        val matches = DriveFolderParser.parse(html, requireCompleteListing = false).mapNotNull {
+            SubtitleFormat.identify(it.name, "Dead Guy (They Called Him Dead)", it.id)
+        }
+        assertEquals(listOf(OnlineSubtitle("122", "en", original = true)), matches)
+    }
+
     @Test fun ignoresInvalidCues() {
         assertTrue(SubtitleFormat.parse("1\n00:00:04,000 --> 00:00:02,000\nInvalid").isEmpty())
         assertTrue(SubtitleFormat.parse("<html>Sign in</html>").isEmpty())

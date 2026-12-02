@@ -68,12 +68,15 @@ internal object OnlineSubtitles {
             return text
         }
     }
-    private fun list(id: String) = DriveFolderParser.parse(read("https://drive.google.com/embeddedfolderview?id=$id&hl=pt-BR&_=${System.currentTimeMillis()}", 2*1024*1024L))
+    private fun list(id: String, requireCompleteListing: Boolean = true) = DriveFolderParser.parse(
+        read("https://drive.google.com/embeddedfolderview?id=$id&hl=pt-BR", 2*1024*1024L),
+        requireCompleteListing = requireCompleteListing
+    )
     suspend fun available(track: Track): List<OnlineSubtitle> = withContext(Dispatchers.IO) {
         val root = roots[track.artist.lowercase(Locale.ROOT)] ?: return@withContext emptyList()
         val folders = list(root).filter { it.folder && SubtitleFormat.key(it.name) == SubtitleFormat.key(track.album) }
         if (folders.size != 1) return@withContext emptyList()
-        list(folders.single().id).filter { !it.folder }.mapNotNull { file -> SubtitleFormat.identify(file.name, track.title, file.id) }
+        list(folders.single().id, requireCompleteListing = false).filter { !it.folder }.mapNotNull { file -> SubtitleFormat.identify(file.name, track.title, file.id) }
             .sortedWith(compareByDescending<OnlineSubtitle> { it.original }.thenBy { it.label }).distinctBy { it.language }
     }
     suspend fun load(subtitle: OnlineSubtitle): List<SubtitleCue> = withContext(Dispatchers.IO) {
