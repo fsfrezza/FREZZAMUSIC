@@ -1,12 +1,11 @@
-name: Verified Signed APK Delivery
+name: Signed FREZZAMUSIC delivery
+
 on:
-  push:
-    branches: [feature/lan-tv-receiver]
-    paths:
-      - '.github/workflows/verified-signed-delivery.yml'
-      - 'app/**'
-      - 'scripts/verify-release-build.py'
   workflow_dispatch:
+
+permissions:
+  contents: read
+
 jobs:
   deliver:
     runs-on: ubuntu-latest
@@ -15,26 +14,36 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
-      - name: Build signed release variants
-        run: gradle :app:assembleFrezzamusicRelease :app:assembleSolasiasRelease :app:assembleThefrezzaRelease --no-daemon
-      - name: Verify release integrity and signatures
-        run: python3 scripts/verify-release-build.py
-      - name: Copy verified APKs with final names
+          gradle-version: "8.9"
+      - name: Build with the production keystore
         shell: bash
+        env:
+          FREZZAMUSIC_KEYSTORE_BASE64: ${{ secrets.FREZZAMUSIC_KEYSTORE_BASE64 }}
+          FREZZAMUSIC_KEYSTORE_PASSWORD: ${{ secrets.FREZZAMUSIC_KEYSTORE_PASSWORD }}
+          FREZZAMUSIC_KEY_ALIAS: ${{ secrets.FREZZAMUSIC_KEY_ALIAS }}
+          FREZZAMUSIC_KEY_PASSWORD: ${{ secrets.FREZZAMUSIC_KEY_PASSWORD }}
         run: |
           set -euo pipefail
+          : "${FREZZAMUSIC_KEYSTORE_BASE64:?Configure the production keystore}"
+          : "${FREZZAMUSIC_KEYSTORE_PASSWORD:?Configure the keystore password}"
+          : "${FREZZAMUSIC_KEY_ALIAS:?Configure the key alias}"
+          : "${FREZZAMUSIC_KEY_PASSWORD:?Configure the key password}"
+          umask 077
+          export FREZZAMUSIC_KEYSTORE_PATH="$(mktemp "$RUNNER_TEMP/frezzamusic.XXXXXX")"
+          trap 'rm -f "$FREZZAMUSIC_KEYSTORE_PATH"' EXIT
+          printf '%s' "$FREZZAMUSIC_KEYSTORE_BASE64" | base64 --decode > "$FREZZAMUSIC_KEYSTORE_PATH"
+          unset FREZZAMUSIC_KEYSTORE_BASE64
+          gradle :app:assembleFrezzamusicRelease --no-daemon
+      - name: Verify the official signature and prepare APK
+        run: |
+          python3 scripts/verify-release-build.py --official-frezzamusic
           mkdir -p dist
           cp app/build/outputs/apk/frezzamusic/release/app-frezzamusic-release.apk dist/FREZZAMUSIC.apk
-          cp app/build/outputs/apk/solasias/release/app-solasias-release.apk dist/SOLASIAS.apk
-          cp app/build/outputs/apk/thefrezza/release/app-thefrezza-release.apk dist/theFrezza.apk
-          test "$(find dist -name '*.apk' | wc -l)" -eq 3
-          sha256sum dist/*.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: signed-release-apks-v0238
-          path: dist/*.apk
+          name: FREZZAMUSIC-official
+          path: dist/FREZZAMUSIC.apk
           if-no-files-found: error

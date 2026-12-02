@@ -11,8 +11,8 @@ android {
         applicationId = "com.frezzamusic.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 56
-        versionName = "0.23.21"
+        versionCode = 57
+        versionName = "0.23.22"
         buildConfigField("String", "RANKINGS_API_URL", "\"https://frezzamusic-global-rankings.fondfield256.chatgpt.site\"")
         buildConfigField("String", "FIREBASE_API_KEY", "\"" + (providers.gradleProperty("frezzamusicFirebaseApiKey").orNull ?: "") + "\"")
         buildConfigField("String", "FIREBASE_PROJECT_ID", "\"" + (providers.gradleProperty("frezzamusicFirebaseProjectId").orNull ?: "") + "\"")
@@ -48,6 +48,7 @@ android {
     }
     // Signing material comes from the environment, never from this public repository.
     val releaseStore = providers.environmentVariable("FREZZAMUSIC_KEYSTORE_PATH").orNull
+    val unsignedRelease = providers.gradleProperty("frezzamusicUnsignedRelease").orNull == "true"
     signingConfigs {
         if (releaseStore != null) create("production") {
             storeFile = file(releaseStore)
@@ -63,7 +64,11 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = if (releaseStore != null) signingConfigs.getByName("production") else signingConfigs.getByName("debug")
+            signingConfig = when {
+                unsignedRelease -> null
+                releaseStore != null -> signingConfigs.getByName("production")
+                else -> null
+            }
         }
     }
     buildFeatures { compose = true; buildConfig = true }
@@ -106,26 +111,4 @@ dependencies {
     implementation("com.google.guava:guava:33.4.0-android")
     implementation("com.google.firebase:firebase-auth:23.2.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.1")
-}
-
-
-/**
- * Compatibility with the legacy distribution workflow, which still copies
- * filenames ending in -unsigned.apk. These staged files contain the exact
- * signed APK bytes, never an unsigned build. Remove when the legacy workflow
- * itself is migrated.
- */
-val stageSignedApksForLegacyWorkflow = tasks.register("stageSignedApksForLegacyWorkflow") {
-    doLast {
-        listOf("frezzamusic", "solasias", "thefrezza").forEach { flavor ->
-            val dir = layout.buildDirectory.dir("outputs/apk/$flavor/release").get().asFile
-            val signed = dir.resolve("app-$flavor-release.apk")
-            require(signed.isFile) { "Signed release APK missing: $signed" }
-            val legacy = dir.resolve("app-$flavor-release-unsigned.apk")
-            signed.copyTo(legacy, overwrite = true)
-        }
-    }
-}
-tasks.matching { it.name == "assembleRelease" }.configureEach {
-    finalizedBy(stageSignedApksForLegacyWorkflow)
 }
