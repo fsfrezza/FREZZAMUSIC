@@ -11,7 +11,7 @@ android {
         applicationId = "com.frezzamusic.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10001
+        versionCode = 10002
         versionName = "1.0.0"
         buildConfigField("String", "RANKINGS_API_URL", "\"https://frezzamusic-global-rankings.fondfield256.chatgpt.site\"")
         val rankingMirror = providers.gradleProperty("frezzamusicRankingsDriveId").orNull.orEmpty()
@@ -33,8 +33,15 @@ android {
                 "project_id" to "frezzamusicFirebaseProjectId",
                 "gcm_defaultSenderId" to "frezzamusicFirebaseSenderId"
             )
-            val firebaseValues = firebaseResources.mapValues { (_, property) ->
-                providers.gradleProperty(property).orNull.orEmpty()
+            val firebaseDefaults = mapOf(
+                "google_app_id" to "1:459679292158:android:ae108787869587dbd7a3af",
+                "google_api_key" to "AIzaSyA0aAYYqCOTKorscyal-xVuj6iobwriSCo",
+                "project_id" to "frezzamusic-4a8fd",
+                "gcm_defaultSenderId" to "459679292158"
+            )
+            val firebaseValues = firebaseResources.mapValues { (name, property) ->
+                providers.gradleProperty(property).orNull?.takeIf { it.isNotBlank() }
+                    ?: firebaseDefaults.getValue(name)
             }
             if (firebaseValues.values.all { it.isNotBlank() }) {
                 firebaseValues.forEach { (name, value) -> resValue("string", name, value) }
