@@ -7,9 +7,11 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
-internal data class AppRelease(val versionCode: Int, val versionName: String, val downloadUrl: String)
+internal data class AppRelease(val versionCode: Int, val versionName: String, val driveFileId: String) {
+    val downloadUrl: String get() = "https://drive.google.com/file/d/$driveFileId/view"
+}
 
-/** Only this app's stable Drive download can be advertised by the public manifest. */
+/** Resolves Drive download IDs from the project's update manifest. */
 internal object AppUpdateManifest {
     val files = mapOf(
         "com.frezzamusic.app" to "12yj7dPXNeKuB_tYGOaA_2jg5eHIAxWzy",
@@ -25,8 +27,10 @@ internal object AppUpdateManifest {
         require(code > 0)
         val name = entry["versionName"]?.jsonPrimitive?.content ?: error("Missing name")
         require(name.length in 1..40)
-        require(entry["driveFileId"]?.jsonPrimitive?.content == file)
-        return if (code > installed) AppRelease(code, name, "https://drive.google.com/file/d/$file/view") else null
+        val advertisedFile = entry["driveFileId"]?.jsonPrimitive?.content ?: error("Missing Drive ID")
+        require(advertisedFile == file ||
+            (packageName == "com.frezzamusic.app" && advertisedFile.matches(Regex("[A-Za-z0-9_-]{20,100}"))))
+        return if (code > installed) AppRelease(code, name, advertisedFile) else null
     }
 }
 

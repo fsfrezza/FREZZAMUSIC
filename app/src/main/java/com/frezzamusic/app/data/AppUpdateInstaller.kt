@@ -18,7 +18,7 @@ internal class AppUpdateInstaller(private val context: Context) {
 
     @Suppress("DEPRECATION")
     suspend fun prepare(release: AppRelease): Intent = withContext(Dispatchers.IO) {
-        val id = AppUpdateManifest.files.getValue(context.packageName)
+        val id = release.driveFileId
         val directory = File(context.cacheDir, "updates").apply { mkdirs() }
         val temporary = File.createTempFile("download-", ".apk", directory)
         try {
