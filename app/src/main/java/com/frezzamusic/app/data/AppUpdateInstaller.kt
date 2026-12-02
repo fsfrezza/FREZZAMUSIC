@@ -23,7 +23,7 @@ internal class AppUpdateInstaller(private val context: Context) {
         val temporary = File.createTempFile("download-", ".apk", directory)
         try {
             val request = Request.Builder()
-                .url("https://drive.google.com/uc?export=download&id=$id").build()
+                .url("https://drive.usercontent.google.com/download?export=download&confirm=t&id=$id").build()
             client.newCall(request).execute().use { response ->
                 check(response.isSuccessful)
                 val body = checkNotNull(response.body)
