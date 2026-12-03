@@ -28,6 +28,11 @@ import java.util.Locale
     var languages by remember(track?.id) { mutableStateOf<List<OnlineSubtitle>>(emptyList()) }
     var selected by remember(track?.id) { mutableStateOf<OnlineSubtitle?>(null) }
     var cues by remember(track?.id, selected?.id) { mutableStateOf<List<SubtitleCue>>(emptyList()) }
+    val original = languages.firstOrNull { it.original }
+    val reference = original ?: languages.firstOrNull()
+    var referenceCues by remember(track?.id, reference?.id) { mutableStateOf<List<SubtitleCue>>(emptyList()) }
+    var loadingReference by remember(track?.id, reference?.id) { mutableStateOf(false) }
+    var errorReference by remember(track?.id, reference?.id) { mutableStateOf<String?>(null) }
     var loading by remember(track?.id) { mutableStateOf(false) }
     var error by remember(track?.id) { mutableStateOf<String?>(null) }
     var retry by remember(track?.id) { mutableIntStateOf(0) }
@@ -54,6 +59,15 @@ import java.util.Locale
         catch (_: Exception) { error = "Não foi possível carregar esta legenda. Tente novamente." }
         finally { loading = false }
     }
+    LaunchedEffect(track?.id, reference?.id, retry) {
+        val source = reference ?: return@LaunchedEffect
+        loadingReference = true
+        errorReference = null
+        try { referenceCues = OnlineSubtitles.load(source) }
+        catch (error: CancellationException) { throw error }
+        catch (_: Exception) { errorReference = "Não foi possível carregar a letra de referência." }
+        finally { loadingReference = false }
+    }
     fun label(subtitle: OnlineSubtitle): String = when {
         subtitle.original -> "Original · ${subtitle.label}"
         languages.any { it.original } -> "Tradução · ${subtitle.label}"
@@ -75,24 +89,36 @@ import java.util.Locale
             }
         }
         }
-        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-        val message = error
+        if (loading || loadingReference) LinearProgressIndicator(Modifier.fillMaxWidth())
+        val message = error ?: errorReference
         if (message != null) {
             Text(message, Modifier.padding(16.dp))
             TextButton(onClick = { retry++ }) { Text("Tentar novamente") }
         }
         val subtitle = selected
         if (track != null && subtitle != null && cues.isNotEmpty()) {
-            LyricsPlaybackPosition(track, subtitle.language, pos, cues, audioUri, sendCorrection = { edited, offset ->
-                val email = SubtitleCorrection.email(context, track, languages, subtitle, cues, edited, offset)
-                context.startActivity(android.content.Intent.createChooser(email, "Enviar correção por e-mail"))
-            }) { activeCues, adjustedPosition, edit ->
-                TextButton(onClick = edit, modifier = Modifier.align(Alignment.End)) { Text("Sincronizar letra") }
-                val current = SubtitleFormat.current(activeCues, adjustedPosition)
-                val focus = if (current >= 0) current else activeCues.indexOfLast { it.startMs <= adjustedPosition }.coerceAtLeast(0)
-                key(track.id, subtitle.id) {
-                    Box(Modifier.weight(1f)) { SyncedLyricsView(cues.map { it.text }, current, focus) }
+            if (reference != null && referenceCues.isNotEmpty()) {
+                LyricsPlaybackPosition(track, reference.language, pos, referenceCues, audioUri, sendCorrection = { edited, offset ->
+                    val email = SubtitleCorrection.email(context, track, languages, reference, referenceCues, edited, offset)
+                    context.startActivity(android.content.Intent.createChooser(email, "Enviar correção por e-mail"))
+                }) { activeCues, adjustedPosition, edit ->
+                    TextButton(onClick = edit, modifier = Modifier.align(Alignment.End)) { Text("Sincronizar letra") }
+                    val displayed = remember(activeCues, referenceCues, cues, reference.id, subtitle.id) {
+                        when {
+                            reference.id == subtitle.id -> activeCues
+                            activeCues == referenceCues -> cues
+                            else -> SubtitleCorrection.followReference(referenceCues, activeCues, 0L, cues)
+                        }
+                    }
+                    val current = SubtitleFormat.current(displayed, adjustedPosition)
+                    val focus = if (current >= 0) current else displayed.indexOfLast { it.startMs <= adjustedPosition }.coerceAtLeast(0)
+                    key(track.id, subtitle.id) {
+                        Box(Modifier.weight(1f)) { SyncedLyricsView(displayed.map { it.text }, current, focus) }
+                    }
                 }
+            } else {
+                val current = SubtitleFormat.current(cues, pos)
+                Box(Modifier.weight(1f)) { SyncedLyricsView(cues.map { it.text }, current) }
             }
         } else if (!loading && (message == null || !track?.lrc.isNullOrBlank() || !track?.lyrics.isNullOrBlank())) Box(Modifier.weight(1f)) { LocalLyricsPage(track, pos, audioUri) }
     }

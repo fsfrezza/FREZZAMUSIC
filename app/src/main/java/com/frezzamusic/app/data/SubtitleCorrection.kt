@@ -48,6 +48,19 @@ internal object SubtitleCorrection {
         }
     }
 
+    fun followReference(
+        original: List<SubtitleCue>,
+        edited: List<SubtitleCue>,
+        offset: Long,
+        translation: List<SubtitleCue>
+    ): List<SubtitleCue> {
+        if (translation.size != edited.size) return corrected(original, edited, offset, translation)
+        return translation.zip(edited) { cue, timing ->
+            val start = (timing.startMs - offset).coerceAtLeast(0)
+            cue.copy(startMs = start, endMs = (timing.endMs - offset).coerceAtLeast(start + 1))
+        }
+    }
+
     private fun stamp(ms: Long) = String.format(Locale.ROOT, "%02d:%02d:%02d,%03d",
         ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60, ms % 1000)
 
@@ -71,10 +84,8 @@ internal object SubtitleCorrection {
             val title = track.title.replace(Regex("[^\\p{L}\\p{N} .()_-]"), "_").take(140)
             val uris = ArrayList(languages.map { subtitle ->
                 val current = subtitle.language == selected.language
-                val revised = if (current) edited.map { cue ->
-                    val start = (cue.startMs - offset).coerceAtLeast(0)
-                    cue.copy(startMs = start, endMs = (cue.endMs - offset).coerceAtLeast(start + 1))
-                } else corrected(original, edited, offset, OnlineSubtitles.load(subtitle))
+                val target = if (current) edited else OnlineSubtitles.load(subtitle)
+                val revised = followReference(original, edited, offset, target)
                 val marker = if (subtitle.original) "_original_" else "_"
                 val file = File(directory, "$title$marker${subtitle.language}.srt")
                 file.writeText(srt(revised), Charsets.UTF_8)

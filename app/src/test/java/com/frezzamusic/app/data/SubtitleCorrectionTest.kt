@@ -4,6 +4,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class SubtitleCorrectionTest {
+    @Test fun translatedLinesUseExactlyTheOriginalEditedBoundaries() {
+        val original = listOf(SubtitleCue(1000, 2000, "Original"))
+        val edited = listOf(SubtitleCue(1300, 2450, "Original"))
+        val translation = listOf(SubtitleCue(1100, 1900, "Tradução"))
+        assertEquals(listOf(SubtitleCue(1300, 2450, "Tradução")),
+            SubtitleCorrection.followReference(original, edited, 0, translation))
+    }
+
     @Test fun retimingKeepsTranslatedTextAndSupportsDifferentCueSegments() {
         val original = listOf(SubtitleCue(1000, 2000, "Original"), SubtitleCue(3000, 4000, "Next"))
         val edited = listOf(SubtitleCue(1500, 2500, "Original"), SubtitleCue(4000, 5000, "Next"))
