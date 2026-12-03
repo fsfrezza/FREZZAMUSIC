@@ -1,0 +1,25 @@
+name: Mirror global rankings to Drive
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  mirror:
+    if: vars.FREZZAMUSIC_RANKINGS_DRIVE_ID != ''
+    runs-on: ubuntu-latest
+    concurrency: frezzamusic-rankings-drive
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'google-auth[requests]>=2.38,<3'
+      - run: python scripts/mirror-rankings-drive.py
+        env:
+          FREZZAMUSIC_RANKINGS_DRIVE_ID: ${{ vars.FREZZAMUSIC_RANKINGS_DRIVE_ID }}
+          FREZZAMUSIC_RANKINGS_DRIVE_CREDENTIALS: ${{ secrets.FREZZAMUSIC_RANKINGS_DRIVE_CREDENTIALS }}

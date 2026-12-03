@@ -2,6 +2,7 @@
 from pathlib import Path
 import os
 import subprocess
+import sys
 
 root = Path(os.environ["ANDROID_HOME"])
 build_tools = sorted((root / "build-tools").glob("*/"), key=lambda p: [int(x) for x in p.name.split(".") if x.isdigit()])
@@ -9,11 +10,22 @@ tool_dir = build_tools[-1]
 aapt = tool_dir / "aapt"
 apksigner = tool_dir / "apksigner"
 
-for flavor in ("frezzamusic", "solasias", "thefrezza"):
+official = sys.argv[1:] == ["--official-frezzamusic"]
+flavors = ("frezzamusic",) if official else ("frezzamusic", "solasias", "thefrezza")
+for flavor in flavors:
     apk = Path(f"app/build/outputs/apk/{flavor}/release/app-{flavor}-release.apk")
     if not apk.is_file():
         raise SystemExit(f"Missing signed release APK: {apk}")
-    subprocess.run([str(apksigner), "verify", "--verbose", str(apk)], check=True)
+    signatures = subprocess.check_output([str(apksigner), "verify", "--verbose", "--print-certs", str(apk)], text=True)
+    if official:
+        fingerprints = [
+            line.split(": ", 1)[1].strip().lower()
+            for line in signatures.splitlines()
+            if "certificate SHA-256 digest: " in line and line.startswith("Signer #")
+        ]
+        if fingerprints != ["c12ce3529ee44e36a556726ea8370ff2e29566c8f8ffe96139de76d72a2db184"]:
+            raise SystemExit("Signing certificate does not match the installed production app.")
+
     badging = subprocess.check_output([str(aapt), "dump", "badging", str(apk)], text=True)
     assert "application-debuggable" not in badging, "Release APK is debuggable"
     manifest = subprocess.check_output([str(aapt), "dump", "xmltree", str(apk), "AndroidManifest.xml"], text=True)

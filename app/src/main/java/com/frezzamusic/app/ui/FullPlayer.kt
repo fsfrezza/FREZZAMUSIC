@@ -85,7 +85,7 @@ import kotlinx.coroutines.delay
   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){IconButton(onClose){Icon(Icons.Default.KeyboardArrowDown,"Fechar")};track?.let { song -> SharedContent.trackUrl(song)?.let { link -> IconButton(onClick = { SharedContent.share(shareContext, song.artist + " — " + song.title, link) }) { Icon(Icons.Default.Share, "Compartilhar música") } } };Text("Tocando agora",Modifier.weight(1f),fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis);IconButton(onClick={track?.let{user.toggleFavorite(it.id);favoriteRevision++}},enabled=track!=null){Icon(if(favorite)Icons.Default.Favorite else Icons.Default.FavoriteBorder,"Favorita")};IconButton(onClick={playlistPicker=true},enabled=track!=null){Icon(Icons.Default.PlaylistAdd,"Adicionar à playlist")};if(track?.remote==true)IconButton(onClick={support=true}){Icon(Icons.Default.Download,"Apoiar e baixar")}}
   TabRow(page, containerColor = Color.Transparent){Tab(page==0,{page=0},text={Text("Tocar",maxLines=1)});Tab(page==1,{page=1},text={Text("Letras")});Tab(page==2,{page=2},text={Text("Fila")});Tab(page==3,{page=3},text={Text("Áudio")})}
   Box(Modifier.weight(1f).fillMaxWidth()) {
-   when(page){0->PlayerPage(track);1->LyricsPage(track,pos);2->QueuePage(pc);else->AudioPage(pc,requestVisualizerAccess)}
+   when(page){0->PlayerPage(track);1->LyricsPage(track,pos, { pc.audioUri(it) });2->QueuePage(pc);else->AudioPage(pc,requestVisualizerAccess)}
   }
   ExpandedPlayerFooter(track, pc, pos, dur)
  }
@@ -136,19 +136,21 @@ import kotlinx.coroutines.delay
   Text(t?.album.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
  }
 }
-@Composable internal fun LocalLyricsPage(t: Track?, pos: Long) {
+@Composable internal fun LocalLyricsPage(t: Track?, pos: Long, audioUri: suspend (Track) -> String) {
  val lrc = t?.lrc
- var offset by remember(t?.id) { mutableLongStateOf(0L) }
- if (!lrc.isNullOrBlank()) {
+ if (t != null && !lrc.isNullOrBlank()) {
   val lines = remember(lrc) { LrcParser.parse(lrc) }
-  val current = LrcParser.current(lines, (pos + offset).coerceAtLeast(0))
-  Column(Modifier.fillMaxSize()) {
-   Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-    IconButton({ offset -= 500 }) { Icon(Icons.Default.Remove, "-0,5 s") }
-    Text("Sincronia " + (if (offset >= 0) "+" else "") + (offset / 1000.0) + "s")
-    IconButton({ offset += 500 }) { Icon(Icons.Default.Add, "+0,5 s") }
+  val cues = remember(lines) {
+   lines.mapIndexed { index, line ->
+    com.frezzamusic.app.data.SubtitleCue(line.timeMs, lines.getOrNull(index + 1)?.timeMs ?: Long.MAX_VALUE, line.text)
    }
-   key(t?.id, lrc) { Box(Modifier.weight(1f)) { SyncedLyricsView(lines.map { it.text }, current) } }
+  }
+  Column(Modifier.fillMaxSize()) {
+   LyricsPlaybackPosition(t, "embedded", pos, cues, audioUri) { activeCues, adjustedPosition, edit ->
+    TextButton(onClick = edit, modifier = Modifier.align(Alignment.End)) { Text("Sincronizar letra") }
+    val current = activeCues.indexOfLast { it.startMs <= adjustedPosition }
+    key(t.id, lrc) { Box(Modifier.weight(1f)) { SyncedLyricsView(lines.map { it.text }, current) } }
+   }
   }
  } else Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
   Text(t?.lyrics ?: "Nenhuma letra disponível para esta faixa.", Modifier.padding(24.dp))
