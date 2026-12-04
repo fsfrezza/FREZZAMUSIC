@@ -1,6 +1,6 @@
 import { verifyFirebaseIdentity } from "./firebase-identity.mjs";
 const APPS = new Set(['FREZZAMUSIC', 'SOLASIAS', 'THEFREZZA']);
-const ROOTS = { theFrezza: '1dg1NjJjaN050ewNOwRVMke9CK3Bc2wBa', Solasias: '1T0WhRmxjXus3UVdOZJmibRzZxY3kFnbO' };
+const ROOTS = { theFrezza: '1gNH6BxQDFt9AH64yNeXLY6wQODJiVcqN', Solasias: '1T0WhRmxjXus3UVdOZJmibRzZxY3kFnbO' };
 const ID = /^[A-Za-z0-9_-]{10,100}$/;
 const UUID = /^[a-f0-9-]{36}$/i;
 const json = (data, status = 200) => Response.json(data, { status, headers: { 'cache-control': 'no-store' } });
@@ -32,10 +32,15 @@ export async function resolveTrack(input) {
   const album = albums.find(x => x.folder && x.id === input.folderId);
   if (!album) fail(404,'Álbum fora do catálogo oficial');
   const files = await folder(input.folderId);
-  const track = files.find(x => !x.folder && x.id === input.driveId && /\.mp3$/i.test(x.name));
+  const subfolder = name => files.find(x => x.folder && x.name.trim().toLowerCase() === name);
+  const audioFolder = input.artist === 'theFrezza' ? subfolder('mp3') : null;
+  const imageFolder = input.artist === 'theFrezza' ? subfolder('imagens') : null;
+  const audio = audioFolder ? await folder(audioFolder.id) : files;
+  const coverFiles = imageFolder ? await folder(imageFolder.id) : files;
+  const track = audio.find(x => !x.folder && x.id === input.driveId && /\.mp3$/i.test(x.name));
   if (!track) fail(404,'Música fora do catálogo oficial');
-  const images = files.filter(x => !x.folder && /\.(png|jpe?g|webp)$/i.test(x.name));
-  const cover = images.find(x => /capa|cover|front/i.test(x.name)) ?? images[0];
+  const images = coverFiles.filter(x => !x.folder && /\.(png|jpe?g|webp)$/i.test(x.name));
+  const cover = images.find(x => /\s[-–—]\scapa\.[^.]+$/i.test(x.name)) ?? images.find(x => /capa|cover|front/i.test(x.name)) ?? images[0];
   return { driveId:track.id, folderId:album.id, artist:input.artist, title:title(track.name), album:title(album.name), coverId:cover?.id ?? null };
 }
 async function body(req) {

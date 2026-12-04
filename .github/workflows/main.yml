@@ -18,9 +18,16 @@ on:
       - "gradle.properties"
       - ".github/workflows/**"
 
+env:
+  ORG_GRADLE_PROJECT_frezzamusicFirebaseAppId: ${{ vars.FREZZAMUSIC_FIREBASE_APP_ID }}
+  ORG_GRADLE_PROJECT_frezzamusicFirebaseApiKey: ${{ vars.FREZZAMUSIC_FIREBASE_API_KEY }}
+  ORG_GRADLE_PROJECT_frezzamusicFirebaseProjectId: ${{ vars.FREZZAMUSIC_FIREBASE_PROJECT_ID }}
+  ORG_GRADLE_PROJECT_frezzamusicFirebaseSenderId: ${{ vars.FREZZAMUSIC_FIREBASE_SENDER_ID }}
+  ORG_GRADLE_PROJECT_frezzamusicRankingsDriveId: ${{ vars.FREZZAMUSIC_RANKINGS_DRIVE_ID }}
+
 jobs:
   build:
-    name: Test and build optimized production APKs
+    name: Test and prepare FREZZAMUSIC for signing
     runs-on: ubuntu-latest
 
     steps:
@@ -41,44 +48,13 @@ jobs:
       - name: Test catalog parsing and identity
         run: gradle :app:testFrezzamusicDebugUnitTest --stacktrace
 
-      - name: Build optimized production variants
-        run: gradle :app:assembleRelease --stacktrace
+      - name: Build unsigned FREZZAMUSIC
+        run: gradle :app:assembleFrezzamusicRelease -PfrezzamusicUnsignedRelease=true --stacktrace
 
-      - name: Check release manifests and R8 output
-        run: |
-          python3 scripts/verify-release-build.py
-
-      - name: Prepare APK names
-        if: success()
-        run: |
-          mkdir -p dist
-          cp app/build/outputs/apk/frezzamusic/release/app-frezzamusic-release-unsigned.apk dist/FREZZAMUSIC.apk
-          cp app/build/outputs/apk/solasias/release/app-solasias-release-unsigned.apk dist/SOLASIAS.apk
-          cp app/build/outputs/apk/thefrezza/release/app-thefrezza-release-unsigned.apk dist/theFrezza.apk
-
-      - name: Upload FREZZAMUSIC APK
-        if: success()
+      - name: Upload unsigned FREZZAMUSIC for private signing
         uses: actions/upload-artifact@v4
         with:
-          name: FREZZAMUSIC
-          path: dist/FREZZAMUSIC.apk
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Upload SOLASIAS APK
-        if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: SOLASIAS
-          path: dist/SOLASIAS.apk
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Upload theFrezza APK
-        if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: theFrezza
-          path: dist/theFrezza.apk
+          name: FREZZAMUSIC-unsigned
+          path: app/build/outputs/apk/frezzamusic/release/app-frezzamusic-release-unsigned.apk
           if-no-files-found: error
           retention-days: 14

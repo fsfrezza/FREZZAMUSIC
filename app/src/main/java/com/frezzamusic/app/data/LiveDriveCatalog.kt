@@ -31,7 +31,7 @@ class LiveDriveCatalog(context: Context) {
             marker.writeText("1")
         }
     }
-    private val roots = linkedMapOf("theFrezza" to "1dg1NjJjaN050ewNOwRVMke9CK3Bc2wBa", "Solasias" to "1T0WhRmxjXus3UVdOZJmibRzZxY3kFnbO")
+    private val roots = linkedMapOf("theFrezza" to "1gNH6BxQDFt9AH64yNeXLY6wQODJiVcqN", "Solasias" to "1T0WhRmxjXus3UVdOZJmibRzZxY3kFnbO")
     private val client = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS).callTimeout(30, TimeUnit.SECONDS).build()
     private val connections = Semaphore(4)
     private val releaseDates=RemoteReleaseDates(context)
@@ -67,12 +67,20 @@ class LiveDriveCatalog(context: Context) {
             try {
                 val previous = baseline.getValue(name).associateBy { it.folderId }
                 val folders = list(root).filter { it.folder }
+                    .filter { name != "theFrezza" || Regex("^\\s*\\d+\\s*[-–—]").containsMatchIn(it.name) }
                 proposed[name] = coroutineScope {
                     folders.map { folder -> async {
                         val old = previous[folder.id] ?: LegacyAlbumIds.byFolder[folder.id]?.let { id ->
                             RawAlbum(id, "", folder.id, null, emptyList())
                         }
-                        releaseDates.album(DriveFolderParser.album(folder, list(folder.id), old),forceTags)
+                        val contents = list(folder.id)
+                        val files = if (name == "theFrezza") {
+                            val audio = DriveFolderParser.subfolder(contents, "MP3")
+                                ?: throw IOException("Subpasta MP3 indisponível: ${folder.name}")
+                            val images = DriveFolderParser.subfolder(contents, "Imagens")
+                            list(audio.id) + (images?.let { list(it.id) } ?: emptyList())
+                        } else contents
+                        releaseDates.album(DriveFolderParser.album(folder, files, old), forceTags)
                     } }.awaitAll()
                 }.filter { it.tracks.isNotEmpty() }.let { albums ->
                     val names=folders.associateBy { it.id }

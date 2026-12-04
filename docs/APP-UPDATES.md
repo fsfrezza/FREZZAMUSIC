@@ -1,17 +1,12 @@
-# Atualizações dos APKs
+# Atualizações do FREZZAMUSIC
 
-Os três aplicativos verificam `https://fsfrezza.github.io/FREZZAMUSIC/updates.json`, comparando `versionCode` com a versão instalada. Isso ocorre junto à verificação automática do catálogo (30 segundos em primeiro plano, se habilitada), ao tocar em Atualizar biblioteca, e pelo botão Verificar atualização do app nas configurações. O aviso permite Atualizar ou Depois; o mesmo build não é oferecido repetidamente na mesma sessão. A confirmação abre o arquivo correspondente no Drive. O usuário baixa/abre o APK e confirma no instalador do Android. Não há instalação silenciosa ou credenciais do Drive dentro do aplicativo.
+A partir da v1.0.0, mantenha o pacote `com.frezzamusic.app` e assine com a mesma chave de produção. O SHA-256 do certificado é `c12ce3529ee44e36a556726ea8370ff2e29566c8f8ffe96139de76d72a2db184`. A migração de uma instalação com assinatura anterior exige uma reinstalação única.
 
-Falhas da verificação não impedem carregar a biblioteca. Somente versões estritamente superiores e o ID fixo de download do próprio pacote são aceitos. Datas de modificação do Drive não determinam versão: substituir um arquivo sem aumentar seu versionCode e sem publicar o manifesto não anuncia atualização.
+## Gerar uma versão
 
-## Publicar uma versão
+1. Aumente o `versionCode` e ajuste o `versionName` em `app/build.gradle.kts`. A v1.0.0 usa código 10000.
+2. Gere somente `assembleFrezzamusicRelease`, com a chave de produção. O fluxo manual **Signed FREZZAMUSIC delivery** usa os segredos `FREZZAMUSIC_KEYSTORE_BASE64`, `FREZZAMUSIC_KEYSTORE_PASSWORD`, `FREZZAMUSIC_KEY_ALIAS` e `FREZZAMUSIC_KEY_PASSWORD` e verifica o certificado antes de disponibilizar o APK.
+3. Na assinatura local, use o APK sem assinatura gerado pela compilação do GitHub, assine com `apksigner` e confira o certificado acima. Guarde a chave e as credenciais em acesso privado.
+4. Disponibilize o APK assinado no Drive e confirme o download público. Depois publique em `web/updates.json`, na entrada `com.frezzamusic.app`, o código, o nome da versão e o ID do arquivo corretos.
 
-1. Aumentar versionCode/versionName em app/build.gradle.kts; manter os três applicationId existentes.
-2. Executar testes, gerar os três APKs release e conferir os manifests/R8.
-3. Assinar PRIVADAMENTE com a chave de produção existente. Nunca enviar chave, senha ou signing.json ao repositório ou à pasta pública do Drive.
-4. Verificar os APKs assinados e comparar o SHA-256 do certificado com a versão anterior: `98320fc332d4f1e8214733a21cdb8c25c86adf98a3a804e35faefe3472f0a64b`. Manter o mesmo pacote, aumentar o versionCode e não reduzir requisitos de assinatura. Isso permite atualizar diretamente a produção v0.23.3 em diante, preservando os dados.
-5. Substituir os bytes dos três arquivos do Drive, preservando IDs e links. Verificar o resultado dos uploads.
-6. SOMENTE DEPOIS publicar os versionCode/versionName correspondentes em web/updates.json e aguardar o Pages. Não anunciar builds que ainda não estejam disponíveis para baixar.
-7. Atualizar o ZIP de fontes, sem incluir assinatura privada.
-
-Versões de teste assinadas com outra chave não podem ser convertidas em atualizações compatíveis. Podem exigir uma migração única com reinstalação. Não apagar dados nem mudar identificadores para contornar a verificação do Android.
+O app consulta `https://fsfrezza.github.io/FREZZAMUSIC/updates.json`. Ao escolher **Baixar e atualizar**, ele valida pacote, assinatura e código do APK e abre o instalador do Android. A atualização preserva os dados. O Android pode exigir permissão para instalar desta fonte e confirmação da instalação.

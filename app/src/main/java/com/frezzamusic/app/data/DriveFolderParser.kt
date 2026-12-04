@@ -8,14 +8,14 @@ internal data class DriveEntry(val id: String, val name: String, val folder: Boo
 
 /** Public folder listing only; never treats a login/error page as an empty catalog. */
 internal object DriveFolderParser {
-    fun parse(html: String): List<DriveEntry> {
+    fun parse(html: String, requireCompleteListing: Boolean = true): List<DriveEntry> {
         val doc = Jsoup.parse(html)
         if (doc.selectFirst("body.flip-embedded #flip-contents .flip-entries") == null) {
             throw IOException("A pasta não forneceu uma listagem pública válida.")
         }
         val rows = doc.select(".flip-entry")
         // Embedded views do not expose a documented pagination contract.
-        if (rows.size >= 100) throw IOException("Pasta grande demais para confirmar a listagem completa.")
+        if (requireCompleteListing && rows.size >= 100) throw IOException("Pasta grande demais para confirmar a listagem completa.")
         return rows.map { row ->
             val id = row.id().removePrefix("entry-")
             val name = row.selectFirst(".flip-entry-title")?.text().orEmpty()
@@ -29,12 +29,19 @@ internal object DriveFolderParser {
     private fun number(name: String) = Regex("^\\s*(\\d+)").find(name)?.groupValues?.get(1)?.toIntOrNull() ?: Int.MAX_VALUE
     fun displayTitle(name: String) = name.replace(Regex("^\\s*\\d+\\s*(?:[-.]\\s*|\\s+)"), "").trim()
 
+    fun subfolder(entries: List<DriveEntry>, name: String): DriveEntry? {
+        val matches = entries.filter { it.folder && it.name.trim().equals(name, ignoreCase = true) }
+        if (matches.size > 1) throw IOException("Pasta duplicada: $name")
+        return matches.singleOrNull()
+    }
+
     fun album(folder: DriveEntry, files: List<DriveEntry>, previous: RawAlbum?): RawAlbum {
         val tracks = files.filter { !it.folder && it.name.endsWith(".mp3", ignoreCase = true) }
         val images = files.filter { !it.folder && it.name.substringAfterLast('.', "").lowercase(Locale.ROOT) in setOf("png", "jpg", "jpeg", "webp") }
         val pngs = images.filter { it.name.endsWith(".png", ignoreCase = true) }
         val candidates = pngs.ifEmpty { images }
-        val cover = candidates.firstOrNull { it.name.contains("capa", true) || it.name.contains("cover", true) || it.name.contains("front", true) }
+        val cover = images.firstOrNull { Regex("(?iu)\\s[-–—]\\scapa\\.[^.]+$").containsMatchIn(it.name) }
+            ?: images.firstOrNull { it.name.contains("capa", true) || it.name.contains("cover", true) || it.name.contains("front", true) }
             ?: candidates.firstOrNull()
         return RawAlbum(previous?.id ?: "drive:${folder.id}", displayTitle(folder.name), folder.id, cover?.id, tracks.map { it.id to it.name })
     }
