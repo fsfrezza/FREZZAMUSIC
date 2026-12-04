@@ -45,7 +45,10 @@ def album_job(job, list_folder=listing):
    descriptor={'title':re.sub(r'(?i)\.mp3$','',title(track[1])),'src':'https://drive.usercontent.google.com/download?export=download&id='+track[0]}
    dest=preview_dir/(code(artist,kind,target)+'.json');temp=dest.with_suffix('.tmp');temp.write_text(json.dumps(descriptor,ensure_ascii=False));temp.replace(dest)
  entries=[('album',folder,title(name))]+[('track',id,re.sub(r'(?i)\.mp3$','',title(n))) for id,n in tracks]
- return {code(artist,kind,id):dict(data,kind=kind,identity=hashlib.sha256(f'{artist}|{kind}|{id}'.encode()).hexdigest(),title=t) for kind,id,t in entries}
+ result={code(artist,kind,id):dict(data,kind=kind,identity=hashlib.sha256(f'{artist}|{kind}|{id}'.encode()).hexdigest(),title=t) for kind,id,t in entries}
+ if artist=='thefrezza':
+  result[code(artist,'album',folder)]['order']=track_number(name)
+ return result
 if __name__=='__main__':
  parser=argparse.ArgumentParser(description=__doc__)
  parser.add_argument('--frezza-inventory',type=Path,help='Use a verified Drive inventory JSON for an offline refresh of theFrezza only.')
@@ -66,6 +69,8 @@ if __name__=='__main__':
  catalog=json.loads(path.read_text()) if path.exists() else {}
  # Migrate old snapshots without retaining raw audio or folder identifiers.
  for entry in catalog.values():
+  if entry.get('artist')=='thefrezza' and entry.get('kind')=='album':
+   entry.pop('order',None)
   if 'id' in entry:
    entry['identity']=hashlib.sha256((entry['artist']+'|'+entry['kind']+'|'+entry.pop('id')).encode()).hexdigest()
  jobs=[(artist,id,name) for artist,root in roots.items() for id,name,isfolder in list_folder(root) if isfolder and (artist!='thefrezza' or re.match(r'^\s*\d+\s*[-–—]',name))]
