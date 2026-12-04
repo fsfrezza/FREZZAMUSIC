@@ -2,7 +2,7 @@
   "schema": 1,
   "apps": {
     "com.frezzamusic.app": {
-      "versionCode": 10007,
+      "versionCode": 10008,
       "versionName": "1.0.0",
       "driveFileId": "1Uvp7SftQmwM2hQwNX8L-M1UysDcqHIh5"
     }
