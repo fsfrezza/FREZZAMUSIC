@@ -27,7 +27,17 @@ internal object DriveFolderParser {
     }
 
     private fun number(name: String) = Regex("^\\s*(\\d+)").find(name)?.groupValues?.get(1)?.toIntOrNull() ?: Int.MAX_VALUE
-    fun displayTitle(name: String) = name.replace(Regex("^\\s*\\d+\\s*(?:[-.]\\s*|\\s+)"), "").trim()
+    private val datePrefix = Regex("^\\s*([0-9]{8})\\s*[-–—]\\s+\\S")
+
+    fun albumDate(name: String): String? {
+        val digits = datePrefix.find(name)?.groupValues?.get(1) ?: return null
+        return runCatching {
+            java.time.LocalDate.parse(digits, java.time.format.DateTimeFormatter.BASIC_ISO_DATE)
+                .takeIf { it.year > 0 }?.toString()
+        }.getOrNull()
+    }
+
+    fun displayTitle(name: String) = name.replace(Regex("^\\s*\\d+\\s*(?:[-.–—]\\s*|\\s+)"), "").trim()
 
     fun subfolder(entries: List<DriveEntry>, name: String): DriveEntry? {
         val matches = entries.filter { it.folder && it.name.trim().equals(name, ignoreCase = true) }
@@ -43,6 +53,6 @@ internal object DriveFolderParser {
         val cover = images.firstOrNull { Regex("(?iu)\\s[-–—]\\scapa\\.[^.]+$").containsMatchIn(it.name) }
             ?: candidates.firstOrNull { it.name.contains("capa", true) || it.name.contains("cover", true) || it.name.contains("front", true) }
             ?: candidates.firstOrNull()
-        return RawAlbum(previous?.id ?: "drive:${folder.id}", displayTitle(folder.name), folder.id, cover?.id, tracks.map { it.id to it.name })
+        return RawAlbum(previous?.id ?: "drive:${folder.id}", displayTitle(folder.name), folder.id, cover?.id, tracks.map { it.id to it.name }, folderDate = albumDate(folder.name))
     }
 }

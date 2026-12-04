@@ -11,7 +11,7 @@ android {
         applicationId = "com.frezzamusic.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10005
+        versionCode = 10006
         versionName = "1.0.0"
         buildConfigField("String", "RANKINGS_API_URL", "\"https://frezzamusic-global-rankings.frezzaum.chatgpt.site\"")
         val rankingMirror = providers.gradleProperty("frezzamusicRankingsDriveId").orNull.orEmpty()

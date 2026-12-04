@@ -17,10 +17,17 @@ def listing(id):
   if not mid or not name: raise ValueError('Invalid listing entry')
   out.append((mid[1],html.unescape(re.sub('<[^>]+>','',name[1])),'https://drive.google.com/drive/folders/' in row))
  return out
+def folder_date(name):
+ match=re.match(r'^\s*([0-9]{8})\s*[-–—]\s+\S',name)
+ if match:
+  from datetime import datetime
+  try: return datetime.strptime(match[1],'%Y%m%d').date().isoformat()
+  except ValueError: pass
+ return None
 def track_number(name):
  m=re.match(r'^\s*(\d+)',name)
  return int(m[1]) if m else float('inf')
-def title(name):return re.sub(r'^\s*\d+\s*(?:[-.]\s*|\s+)','',name).strip()
+def title(name):return re.sub(r'^\s*\d+\s*(?:[-.–—]\s*|\s+)','',name).strip()
 def album_job(job, list_folder=listing):
  artist,folder,name=job
  files=list_folder(folder)
@@ -48,6 +55,9 @@ def album_job(job, list_folder=listing):
  result={code(artist,kind,id):dict(data,kind=kind,identity=hashlib.sha256(f'{artist}|{kind}|{id}'.encode()).hexdigest(),title=t) for kind,id,t in entries}
  if artist=='thefrezza':
   result[code(artist,'album',folder)]['order']=track_number(name)
+ date=folder_date(name)
+ if date:
+  result[code(artist,'album',folder)]['releaseDate']=date
  return result
 if __name__=='__main__':
  parser=argparse.ArgumentParser(description=__doc__)

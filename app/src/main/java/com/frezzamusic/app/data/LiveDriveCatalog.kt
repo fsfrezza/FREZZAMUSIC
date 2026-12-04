@@ -138,10 +138,10 @@ class LiveDriveCatalog(context: Context) {
 
     private fun artist(name: String, albums: List<RawAlbum>) = Artist(name.lowercase(java.util.Locale.ROOT), name, albums.map { album(name, it) }, virtualProject = true, description = "Projeto musical virtual")
     private fun encode(albums: List<RawAlbum>) = JSONArray().apply {
-        albums.forEach { a -> put(JSONObject().put("id", a.id).put("title", a.title).put("order", a.albumOrder ?: JSONObject.NULL).put("dates",JSONObject(a.releaseDates)).put("folder", a.folderId).put("cover", a.coverId ?: JSONObject.NULL).put("tracks", JSONArray().apply { a.tracks.forEach { (id, name) -> put(JSONObject().put("id", id).put("name", name)) } })) }
+        albums.forEach { a -> put(JSONObject().put("id", a.id).put("title", a.title).put("order", a.albumOrder ?: JSONObject.NULL).put("dates",JSONObject(a.releaseDates)).put("folderDate",a.folderDate ?: JSONObject.NULL).put("folder", a.folderId).put("cover", a.coverId ?: JSONObject.NULL).put("tracks", JSONArray().apply { a.tracks.forEach { (id, name) -> put(JSONObject().put("id", id).put("name", name)) } })) }
     }
     private fun decode(array: JSONArray): List<RawAlbum> = (0 until array.length()).map { i ->
         val a = array.getJSONObject(i); val tracks = a.getJSONArray("tracks")
-        RawAlbum(a.getString("id"), a.getString("title"), a.getString("folder"), if (a.isNull("cover")) null else a.getString("cover"), (0 until tracks.length()).map { j -> tracks.getJSONObject(j).let { it.getString("id") to it.getString("name") } }, a.optInt("order",0).takeIf { it>0 }, a.optJSONObject("dates")?.let { dates->dates.keys().asSequence().associateWith{dates.getString(it)} } ?: emptyMap())
+        RawAlbum(a.getString("id"), a.getString("title"), a.getString("folder"), if (a.isNull("cover")) null else a.getString("cover"), (0 until tracks.length()).map { j -> tracks.getJSONObject(j).let { it.getString("id") to it.getString("name") } }, a.optInt("order",0).takeIf { it>0 }, a.optJSONObject("dates")?.let { dates->dates.keys().asSequence().associateWith{dates.getString(it)} } ?: emptyMap(), a.optString("folderDate").takeIf { it.isNotBlank() && it != "null" })
     }
 }
