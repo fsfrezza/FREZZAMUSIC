@@ -31,10 +31,8 @@ internal object DriveFolderParser {
 
     fun albumDate(name: String): String? {
         val digits = datePrefix.find(name)?.groupValues?.get(1) ?: return null
-        return runCatching {
-            java.time.LocalDate.parse(digits, java.time.format.DateTimeFormatter.BASIC_ISO_DATE)
-                .takeIf { it.year > 0 }?.toString()
-        }.getOrNull()
+        return ReleaseDates.normalize("${digits.take(4)}-${digits.substring(4, 6)}-${digits.takeLast(2)}")
+            ?.takeUnless { it.startsWith("0000") }
     }
 
     fun displayTitle(name: String) = name.replace(Regex("^\\s*\\d+\\s*(?:[-.–—]\\s*|\\s+)"), "").trim()

@@ -7,6 +7,22 @@ import java.io.IOException
 class DriveFolderParserTest {
     private fun fixture(name: String) = javaClass.getResource("/$name.html")!!.readText()
 
+    @Test fun datedDriveFoldersSortAcrossArtistsAndKeepCleanTitles() {
+        fun fromFolder(artist: String, name: String) =
+            album(artist, DriveFolderParser.album(DriveEntry(name, name, true), emptyList(), null))
+
+        val waters = fromFolder("theFrezza", "20260909 - Before The Waters")
+        val genesis = fromFolder("Solasias", "20250104 - Gênesis")
+        val frezza = fromFolder("theFrezza", "20260426 - Frezza")
+        val heaven = fromFolder("theFrezza", "20260501 - Under Heaven")
+
+        assertEquals("2026-04-26", frezza.releaseDate)
+        assertEquals(listOf("Gênesis", "Frezza", "Under Heaven", "Before The Waters"),
+            AlbumFolderOrder.albums(listOf(waters, genesis, heaven, frezza)).map { it.title })
+        assertNull(DriveFolderParser.albumDate("20260229 - Invalid date"))
+        assertNull(DriveFolderParser.albumDate("01 - Frezza"))
+    }
+
     @Test fun discoversNewAlbumAndItsElevenTracks() {
         val root = DriveFolderParser.parse(fixture("root-frezza"))
         assertEquals(14, root.count { it.folder })

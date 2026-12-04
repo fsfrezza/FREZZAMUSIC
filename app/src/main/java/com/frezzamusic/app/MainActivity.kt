@@ -313,7 +313,11 @@ fun FrezzaMusicApp(repo: FolderMusicRepository, sharedUri: Uri?, consumeSharedUr
         finally { loading = false; catalogLoaded = true }
     }
 
-    LaunchedEffect(Unit) { refreshLibrary(online = !liveCatalog.hasCatalog(BuildConfig.ARTIST_FILTER)) }
+    LaunchedEffect(Unit) {
+        val hasCatalog = liveCatalog.hasCatalog(BuildConfig.ARTIST_FILTER)
+        if (hasCatalog) liveCatalog.repairCachedDates(BuildConfig.ARTIST_FILTER)
+        refreshLibrary(online = !hasCatalog)
+    }
     LaunchedEffect(changeCounter) {
         if (changeCounter > 0) refreshLibrary()
     }
