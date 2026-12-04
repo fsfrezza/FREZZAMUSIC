@@ -15,7 +15,7 @@ if(band&&((validCode)||(!code&&['album','track'].includes(kind)&&/^[A-Za-z0-9_-]
  el('title').textContent=(q.get('title')|| (kind==='album'?'Álbum compartilhado':'Música compartilhada')).slice(0,240);
  el('detail').textContent=band.name+(kind==='track'&&q.get('album')?' • '+q.get('album').slice(0,240):'');
  document.title=el('title').textContent+' — '+band.name;
- try{const cover=new URL(q.get('cover'));if(cover.protocol==='https:'&&cover.hostname==='drive.google.com'&&cover.pathname==='/uc'&&/^[A-Za-z0-9_-]+$/.test(cover.searchParams.get('id')||'')){el('cover').src=cover.href;el('cover').hidden=false;el('cover').onerror=()=>el('cover').hidden=true;}}catch{}
+ try{const cover=new URL(q.get('cover'));if(cover.protocol==='https:'&&cover.hostname==='drive.google.com'&&cover.pathname==='/uc'&&/^[A-Za-z0-9_-]+$/.test(cover.searchParams.get('id')||'')){el('cover').src='https://lh3.googleusercontent.com/d/'+cover.searchParams.get('id')+'=w640';el('cover').hidden=false;el('cover').onerror=()=>el('cover').hidden=true;}}catch{}
  const payload=new URLSearchParams(validCode?{c:code}:{artist,kind,id}).toString();
  const stage=location.hash==='#fm-main'?'main':location.hash==='#fm-main-manual'?'main-manual':location.hash==='#fm-downloads'?'downloads':'band';
  function fallback(hash){const url=new URL(location.href);url.hash=hash;return url.href;}
@@ -50,7 +50,7 @@ if(band&&((validCode)||(!code&&['album','track'].includes(kind)&&/^[A-Za-z0-9_-]
   el('title').textContent=String(entry.title).slice(0,240);
   el('detail').textContent=band.name+(kind==='track'?' • '+String(entry.album).slice(0,240):'');
   document.title=el('title').textContent+' — '+band.name;
-  try{const image=new URL(entry.cover);if(image.protocol==='https:'&&image.hostname==='drive.google.com'&&image.pathname==='/uc'&&/^[A-Za-z0-9_-]+$/.test(image.searchParams.get('id')||'')){el('cover').src=image.href;el('cover').hidden=false;el('cover').onerror=()=>el('cover').hidden=true;}}catch{}
+  try{const image=new URL(entry.cover);if(image.protocol==='https:'&&image.hostname==='drive.google.com'&&image.pathname==='/uc'&&/^[A-Za-z0-9_-]+$/.test(image.searchParams.get('id')||'')){el('cover').src='https://lh3.googleusercontent.com/d/'+image.searchParams.get('id')+'=w640';el('cover').hidden=false;el('cover').onerror=()=>el('cover').hidden=true;}}catch{}
  }).catch(()=>{});
  el('actions').hidden=false;
  async function loadPreview(){
