@@ -102,12 +102,9 @@ internal object OnlineSubtitles {
         requireCompleteListing = requireCompleteListing
     )
     suspend fun available(track: Track): List<OnlineSubtitle> = withContext(Dispatchers.IO) {
-        val folderId = if (track.artist.equals("theFrezza", ignoreCase = true)) {
-            val albumId = track.folder?.takeIf { it.matches(Regex("[A-Za-z0-9_-]+")) }
-                ?: return@withContext emptyList()
-            DriveFolderParser.subfolder(list(albumId), "Legendas")?.id
-                ?: return@withContext emptyList()
-        } else {
+        val albumId = track.folder?.takeIf { it.matches(Regex("[A-Za-z0-9_-]+")) }
+        val nested = albumId?.let { DriveFolderParser.subfolder(list(it), "Legendas")?.id }
+        val folderId = if (nested != null) nested else {
             val root = roots[track.artist.lowercase(Locale.ROOT)] ?: return@withContext emptyList()
             val folders = list(root).filter { it.folder && SubtitleFormat.key(it.name) == SubtitleFormat.key(track.album) }
             folders.singleOrNull()?.id ?: return@withContext emptyList()

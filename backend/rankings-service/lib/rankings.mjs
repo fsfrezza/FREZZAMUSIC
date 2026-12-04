@@ -33,10 +33,10 @@ export async function resolveTrack(input) {
   if (!album) fail(404,'Álbum fora do catálogo oficial');
   const files = await folder(input.folderId);
   const subfolder = name => files.find(x => x.folder && x.name.trim().toLowerCase() === name);
-  const audioFolder = input.artist === 'theFrezza' ? subfolder('mp3') : null;
-  const imageFolder = input.artist === 'theFrezza' ? subfolder('imagens') : null;
-  const audio = audioFolder ? await folder(audioFolder.id) : files;
-  const coverFiles = imageFolder ? await folder(imageFolder.id) : files;
+  const audioFolder = subfolder('mp3');
+  const imageFolder = subfolder('imagens');
+  const audio = audioFolder ? [...files, ...await folder(audioFolder.id)] : files;
+  const coverFiles = imageFolder ? [...files, ...await folder(imageFolder.id)] : files;
   const track = audio.find(x => !x.folder && x.id === input.driveId && /\.mp3$/i.test(x.name));
   if (!track) fail(404,'Música fora do catálogo oficial');
   const images = coverFiles.filter(x => !x.folder && /\.(png|jpe?g|webp)$/i.test(x.name));

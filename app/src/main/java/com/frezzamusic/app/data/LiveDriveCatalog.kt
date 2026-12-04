@@ -74,12 +74,13 @@ class LiveDriveCatalog(context: Context) {
                             RawAlbum(id, "", folder.id, null, emptyList())
                         }
                         val contents = list(folder.id)
-                        val files = if (name == "theFrezza") {
-                            val audio = DriveFolderParser.subfolder(contents, "MP3")
-                                ?: throw IOException("Subpasta MP3 indisponível: ${folder.name}")
-                            val images = DriveFolderParser.subfolder(contents, "Imagens")
-                            list(audio.id) + (images?.let { list(it.id) } ?: emptyList())
-                        } else contents
+                        val audio = DriveFolderParser.subfolder(contents, "MP3")
+                        val images = DriveFolderParser.subfolder(contents, "Imagens")
+                        if (name == "theFrezza" && audio == null) {
+                            throw IOException("Subpasta MP3 indisponível: ${folder.name}")
+                        }
+                        val files = (contents + (audio?.let { list(it.id) } ?: emptyList()) +
+                            (images?.let { list(it.id) } ?: emptyList())).distinctBy { it.id }
                         releaseDates.album(DriveFolderParser.album(folder, files, old), forceTags)
                     } }.awaitAll()
                 }.filter { it.tracks.isNotEmpty() }.let { albums ->

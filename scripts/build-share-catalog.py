@@ -25,13 +25,13 @@ def album_job(job, list_folder=listing):
  artist,folder,name=job
  files=list_folder(folder)
  audio_files=image_files=files
- if artist=='thefrezza':
-  def child(label):
-   ids=[id for id,n,isfolder in files if isfolder and n.strip().casefold()==label]
-   if len(ids)!=1: raise ValueError(f'{name}: expected one {label} folder')
-   return list_folder(ids[0])
-  audio_files=child('mp3')
-  image_files=child('imagens')
+ def child(label):
+  ids=[id for id,n,isfolder in files if isfolder and n.strip().casefold()==label]
+  if len(ids)>1 or (artist=='thefrezza' and not ids):
+   raise ValueError(f'{name}: expected one {label} folder')
+  return list_folder(ids[0]) if ids else []
+ audio_files=list(dict.fromkeys(files + child('mp3')))
+ image_files=list(dict.fromkeys(files + child('imagens')))
  tracks=sorted([(id,n) for id,n,isfolder in audio_files if not isfolder and n.lower().endswith('.mp3')],key=lambda x:(track_number(x[1]),x[1].casefold()))
  if artist=='thefrezza' and not tracks: raise ValueError(f'{name}: no MP3 files')
  images=[(id,n) for id,n,isfolder in image_files if not isfolder and n.lower().endswith(('.png','.jpg','.jpeg','.webp'))]
