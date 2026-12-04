@@ -41,7 +41,7 @@ internal object DriveFolderParser {
         val pngs = images.filter { it.name.endsWith(".png", ignoreCase = true) }
         val candidates = pngs.ifEmpty { images }
         val cover = images.firstOrNull { Regex("(?iu)\\s[-–—]\\scapa\\.[^.]+$").containsMatchIn(it.name) }
-            ?: images.firstOrNull { it.name.contains("capa", true) || it.name.contains("cover", true) || it.name.contains("front", true) }
+            ?: candidates.firstOrNull { it.name.contains("capa", true) || it.name.contains("cover", true) || it.name.contains("front", true) }
             ?: candidates.firstOrNull()
         return RawAlbum(previous?.id ?: "drive:${folder.id}", displayTitle(folder.name), folder.id, cover?.id, tracks.map { it.id to it.name })
     }

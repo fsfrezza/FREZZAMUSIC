@@ -37,7 +37,7 @@ def album_job(job, list_folder=listing):
  images=[(id,n) for id,n,isfolder in image_files if not isfolder and n.lower().endswith(('.png','.jpg','.jpeg','.webp'))]
  candidates=[x for x in images if x[1].lower().endswith('.png')] or images
  cover=next((id for id,n in images if re.search(r'\s[-–—]\scapa\.[^.]+$',n,re.I)),None)
- cover=cover or next((id for id,n in images if any(x in n.lower() for x in ['cover','capa','front'])),candidates[0][0] if candidates else None)
+ cover=cover or next((id for id,n in candidates if any(x in n.lower() for x in ['cover','capa','front'])),candidates[0][0] if candidates else None)
  data={'artist':artist,'album':title(name),'cover':f'https://drive.google.com/uc?export=download&id={cover}' if cover else None}
  preview_dir=Path(__file__).resolve().parents[1]/'web/listen';preview_dir.mkdir(exist_ok=True)
  for kind,target,track in [('album',folder,tracks[0] if tracks else None)]+[('track',tid,(tid,n)) for tid,n in tracks]:
