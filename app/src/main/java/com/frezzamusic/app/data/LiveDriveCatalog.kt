@@ -2,6 +2,7 @@ package com.frezzamusic.app.data
 
 import android.content.Context
 import com.frezzamusic.app.model.Artist
+import com.frezzamusic.app.links.SharedContent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -31,7 +32,7 @@ class LiveDriveCatalog(context: Context) {
             marker.writeText("1")
         }
     }
-    private val roots = linkedMapOf("theFrezza" to "1dg1NjJjaN050ewNOwRVMke9CK3Bc2wBa", "Solasias" to "1T0WhRmxjXus3UVdOZJmibRzZxY3kFnbO")
+    private val roots = linkedMapOf("theFrezza" to "1gNH6BxQDFt9AH64yNeXLY6wQODJiVcqN", "Solasias" to "1T0WhRmxjXus3UVdOZJmibRzZxY3kFnbO")
     private val client = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS).callTimeout(30, TimeUnit.SECONDS).build()
     private val connections = Semaphore(4)
     private val releaseDates=RemoteReleaseDates(context)
@@ -57,22 +58,66 @@ class LiveDriveCatalog(context: Context) {
         prefs.getString(name, null)?.let { decode(JSONArray(it)) } ?: emptyList()
     } catch (_: Exception) { emptyList() }
 
+    private fun publishedDates(): JSONObject? = try {
+        val request = Request.Builder()
+            .url("https://${SharedContent.HOST}/FREZZAMUSIC/catalog.json")
+            .header("Cache-Control", "no-cache")
+            .build()
+        val call = client.newCall(request)
+        call.timeout().timeout(8, TimeUnit.SECONDS)
+        call.execute().use { response ->
+            val source = response.body?.source()
+            if (!response.isSuccessful || source == null || source.request(2_097_153)) null
+            else JSONObject(source.readUtf8())
+        }
+    } catch (error: CancellationException) { throw error }
+    catch (_: Exception) { null }
+
+    /** Repairs dates in an existing snapshot even if a Drive folder is temporarily unavailable. */
+    internal suspend fun repairCachedDates(filter: String) = withContext(Dispatchers.IO) {
+        val names = targetRoots(filter).keys
+        if (names.none { name -> cachedAlbums(name).any { it.folderDate == null } }) return@withContext
+        val published = publishedDates() ?: return@withContext
+        mutationLock.withLock {
+            val edit = prefs.edit()
+            for (name in names) {
+                val old = cachedAlbums(name)
+                val repaired = old.map { album ->
+                    album.withPublishedDate(name, published)
+                }
+                if (repaired != old) edit.putString(name, encode(repaired).toString())
+            }
+            edit.apply()
+        }
+    }
+
     /** Fetches and compares metadata without saving anything or replacing the visible library. */
     internal suspend fun check(filter: String, forceTags:Boolean=false): CatalogPreview = withContext(Dispatchers.IO) {
         releaseDates.beginCheck()
         val baseline = targetRoots(filter).keys.associateWith { cachedAlbums(it) }
         val failures = mutableListOf<String>()
         val proposed = linkedMapOf<String, List<RawAlbum>>()
+        val published by lazy { publishedDates() }
         for ((name, root) in targetRoots(filter)) {
             try {
                 val previous = baseline.getValue(name).associateBy { it.folderId }
                 val folders = list(root).filter { it.folder }
+                    .filter { name != "theFrezza" || Regex("^\\s*\\d+\\s*[-–—]").containsMatchIn(it.name) }
+                val fallback = if (folders.any { DriveFolderParser.albumDate(it.name) == null }) published else null
                 proposed[name] = coroutineScope {
                     folders.map { folder -> async {
                         val old = previous[folder.id] ?: LegacyAlbumIds.byFolder[folder.id]?.let { id ->
                             RawAlbum(id, "", folder.id, null, emptyList())
                         }
-                        releaseDates.album(DriveFolderParser.album(folder, list(folder.id), old),forceTags)
+                        val contents = list(folder.id)
+                        val audio = DriveFolderParser.subfolder(contents, "MP3")
+                        val images = DriveFolderParser.subfolder(contents, "Imagens")
+                        if (name == "theFrezza" && audio == null) {
+                            throw IOException("Subpasta MP3 indisponível: ${folder.name}")
+                        }
+                        val files = (contents + (audio?.let { list(it.id) } ?: emptyList()) +
+                            (images?.let { list(it.id) } ?: emptyList())).distinctBy { it.id }
+                        releaseDates.album(DriveFolderParser.album(folder, files, old).withPublishedDate(name, fallback), forceTags)
                     } }.awaitAll()
                 }.filter { it.tracks.isNotEmpty() }.let { albums ->
                     val names=folders.associateBy { it.id }
@@ -103,7 +148,10 @@ class LiveDriveCatalog(context: Context) {
     }
 
     // First install and manual refresh are already authorized by their user actions.
-    internal suspend fun refresh(filter: String): CatalogUpdate = apply(check(filter,forceTags=true), filter)
+    internal suspend fun refresh(filter: String): CatalogUpdate {
+        repairCachedDates(filter)
+        return apply(check(filter, forceTags = true), filter)
+    }
 
     private suspend fun list(id: String): List<DriveEntry> = connections.withPermit {
         val request = Request.Builder().url("https://drive.google.com/embeddedfolderview?id=$id&hl=pt-BR&_=${System.currentTimeMillis()}")
@@ -129,10 +177,21 @@ class LiveDriveCatalog(context: Context) {
 
     private fun artist(name: String, albums: List<RawAlbum>) = Artist(name.lowercase(java.util.Locale.ROOT), name, albums.map { album(name, it) }, virtualProject = true, description = "Projeto musical virtual")
     private fun encode(albums: List<RawAlbum>) = JSONArray().apply {
-        albums.forEach { a -> put(JSONObject().put("id", a.id).put("title", a.title).put("order", a.albumOrder ?: JSONObject.NULL).put("dates",JSONObject(a.releaseDates)).put("folder", a.folderId).put("cover", a.coverId ?: JSONObject.NULL).put("tracks", JSONArray().apply { a.tracks.forEach { (id, name) -> put(JSONObject().put("id", id).put("name", name)) } })) }
+        albums.forEach { a -> put(JSONObject().put("id", a.id).put("title", a.title).put("order", a.albumOrder ?: JSONObject.NULL).put("dates",JSONObject(a.releaseDates)).put("folderDate",a.folderDate ?: JSONObject.NULL).put("folder", a.folderId).put("cover", a.coverId ?: JSONObject.NULL).put("tracks", JSONArray().apply { a.tracks.forEach { (id, name) -> put(JSONObject().put("id", id).put("name", name)) } })) }
     }
     private fun decode(array: JSONArray): List<RawAlbum> = (0 until array.length()).map { i ->
         val a = array.getJSONObject(i); val tracks = a.getJSONArray("tracks")
-        RawAlbum(a.getString("id"), a.getString("title"), a.getString("folder"), if (a.isNull("cover")) null else a.getString("cover"), (0 until tracks.length()).map { j -> tracks.getJSONObject(j).let { it.getString("id") to it.getString("name") } }, a.optInt("order",0).takeIf { it>0 }, a.optJSONObject("dates")?.let { dates->dates.keys().asSequence().associateWith{dates.getString(it)} } ?: emptyMap())
+        RawAlbum(a.getString("id"), a.getString("title"), a.getString("folder"), if (a.isNull("cover")) null else a.getString("cover"), (0 until tracks.length()).map { j -> tracks.getJSONObject(j).let { it.getString("id") to it.getString("name") } }, a.optInt("order",0).takeIf { it>0 }, a.optJSONObject("dates")?.let { dates->dates.keys().asSequence().associateWith{dates.getString(it)} } ?: emptyMap(), a.optString("folderDate").takeIf { it.isNotBlank() && it != "null" })
     }
+}
+
+
+internal fun RawAlbum.withPublishedDate(artist: String, published: JSONObject?): RawAlbum {
+    if (folderDate != null || published == null) return this
+    val band = artist.lowercase(java.util.Locale.ROOT)
+    val code = SharedContent.shortCode(band, "album", folderId)
+    val entry = published.optJSONObject(code) ?: return this
+    if (entry.optString("artist") != band || entry.optString("kind") != "album") return this
+    val date = ReleaseDates.normalize(entry.optString("releaseDate"))?.takeIf { it.length == 10 }
+    return if (date != null) copy(folderDate = date) else this
 }

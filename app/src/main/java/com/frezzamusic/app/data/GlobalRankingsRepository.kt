@@ -134,8 +134,29 @@ class GlobalRankingsRepository private constructor(context: Context) {
             }
         }
     }
+    private fun driveRankings(): JSONObject? {
+        val file = BuildConfig.RANKINGS_DRIVE_ID.ifEmpty { return null }
+        val request = Request.Builder()
+            .url("https://drive.usercontent.google.com/download?export=download&confirm=t&id=$file")
+            .header("Cache-Control", "no-cache").build()
+        return runCatching {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                val source = response.body?.source() ?: return@use null
+                if (source.request(512_001)) return@use null
+                val data = JSONObject(source.readUtf8())
+                val age = System.currentTimeMillis() - data.optLong("generatedAtMs")
+                data.takeIf { age in 0..1_200_000 && it.optJSONObject("scopes") != null }
+            }
+        }.getOrNull()
+    }
+
     internal suspend fun rankings(tracks: List<Track>): RankingSnapshot = withContext(Dispatchers.IO) {
-        val raw = request("/api/rankings",null,null)
+        val raw = try {
+            request("/api/rankings", null, null)
+        } catch (error: IOException) {
+            driveRankings() ?: throw error
+        }
         val lookup = tracks.filter { it.source==TrackSource.FREZZAMUSIC_STREAM }.associateBy { it.remoteFileId }
         val scopes = raw.getJSONObject("scopes")
         val result = scopes.keys().asSequence().associateWith { key ->
