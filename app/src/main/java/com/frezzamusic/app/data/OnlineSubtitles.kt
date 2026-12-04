@@ -10,8 +10,26 @@ import java.text.Normalizer
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
+// These Drive files were previously labeled en. Keep their existing local timing keys after the language correction.
+private val originalSubtitlesPreviouslyLabeledEnglish = setOf(
+    "12P7gcOABkhqRYH2qxrO_Kaj7pkGI0ydV",
+    "1hP773kou4gIwSV8HG6o0o3rZU5xEGdjz",
+    "1EPK4_q_FEz_Nkg9gYLiJME11JPL_ATm9",
+    "1s892OgGjCsw1KD5KtqGfVNSNMWR-y2x7",
+    "1L-R5j53RF6Gh3BpmhfWHg_KV1gTLFcvM",
+    "17gZcnTiHtwLEgUOwEcaHJkLU5jK18ty3",
+    "1638KSgA1MVVEyEaznmrT7KsNs_tcVt95",
+    "1FHZti_q9I74x6RnOvfRkIlCe1xkiPSUC",
+    "19hcJn963VqQYUxiKBssbcx7gQHhEEGUq",
+    "13cAVEXw_gSWYVkAqWPNgCuZ1kEWorQZL",
+    "1F8R4Sy7ITQE4Rk9gWTGfVBcB682KC0md",
+    "1yL7RNkkci5lGD2OQKGRVqb9AviE6llRU",
+    "1S6o5vFzwm9LX018SL4SLPNlebVkuDAOT"
+)
+
 internal data class SubtitleCue(val startMs: Long, val endMs: Long, val text: String)
 internal data class OnlineSubtitle(val id: String, val language: String, val original: Boolean = false) {
+    val timingLanguage: String get() = if (id in originalSubtitlesPreviouslyLabeledEnglish) "en" else language
     val label: String get() = Locale.forLanguageTag(language).getDisplayName(Locale("pt", "BR")).replaceFirstChar { it.titlecase() }
 }
 internal object SubtitleFormat {

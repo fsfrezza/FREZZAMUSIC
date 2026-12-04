@@ -2,9 +2,6 @@ name: Signed FREZZAMUSIC delivery
 
 on:
   workflow_dispatch:
-  push:
-    branches: [development/v0.23-links]
-    paths: [app/**, '*.gradle.kts', gradle.properties, .github/workflows/verified-signed-delivery.yml]
 
 permissions:
   contents: read

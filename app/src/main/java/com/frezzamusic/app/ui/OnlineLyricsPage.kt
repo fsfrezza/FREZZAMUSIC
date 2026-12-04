@@ -98,7 +98,7 @@ import java.util.Locale
         val subtitle = selected
         if (track != null && subtitle != null && cues.isNotEmpty()) {
             if (reference != null && referenceCues.isNotEmpty()) {
-                LyricsPlaybackPosition(track, reference.language, pos, referenceCues, audioUri, sendCorrection = { edited, offset ->
+                LyricsPlaybackPosition(track, reference.timingLanguage, pos, referenceCues, audioUri, sendCorrection = { edited, offset ->
                     val email = SubtitleCorrection.email(context, track, languages, reference, referenceCues, edited, offset)
                     context.startActivity(android.content.Intent.createChooser(email, "Enviar correção por e-mail"))
                 }) { activeCues, adjustedPosition, edit ->
