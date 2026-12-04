@@ -13,7 +13,7 @@ android {
         targetSdk = 35
         versionCode = 10004
         versionName = "1.0.0"
-        buildConfigField("String", "RANKINGS_API_URL", "\"https://frezzamusic-global-rankings.fondfield256.chatgpt.site\"")
+        buildConfigField("String", "RANKINGS_API_URL", "\"https://frezzamusic-global-rankings.frezzaum.chatgpt.site\"")
         val rankingMirror = providers.gradleProperty("frezzamusicRankingsDriveId").orNull.orEmpty()
         require(rankingMirror.isEmpty() || rankingMirror.matches(Regex("[A-Za-z0-9_-]{20,100}"))) { "Invalid ranking mirror ID" }
         buildConfigField("String", "RANKINGS_DRIVE_ID", "\"$rankingMirror\"")

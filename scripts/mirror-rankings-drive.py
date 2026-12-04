@@ -8,7 +8,7 @@ from urllib.request import urlopen
 from google.auth.transport.requests import AuthorizedSession
 from google.oauth2.service_account import Credentials
 
-URL = "https://frezzamusic-global-rankings.fondfield256.chatgpt.site/api/rankings"
+URL = "https://frezzamusic-global-rankings.frezzaum.chatgpt.site/api/rankings"
 
 
 def main():
