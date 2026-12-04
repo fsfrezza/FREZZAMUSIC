@@ -23,7 +23,7 @@ for flavor in flavors:
             for line in signatures.splitlines()
             if "certificate SHA-256 digest: " in line and line.startswith("Signer #")
         ]
-        if fingerprints != ["c12ce3529ee44e36a556726ea8370ff2e29566c8f8ffe96139de76d72a2db184"]:
+        if fingerprints != ["6d9f57fa4b718bed6e24cf50b7b94466fecf34ec21ed49903259368bd701f87c"]:
             raise SystemExit("Signing certificate does not match the installed production app.")
 
     badging = subprocess.check_output([str(aapt), "dump", "badging", str(apk)], text=True)
