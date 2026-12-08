@@ -10,6 +10,8 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 import java.util.UUID
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import kotlin.math.roundToLong
 
 internal object SubtitleCorrection {
@@ -61,6 +63,45 @@ internal object SubtitleCorrection {
         }
     }
 
+    fun forExport(
+        original: List<SubtitleCue>,
+        edited: List<SubtitleCue>,
+        offset: Long,
+        translation: List<SubtitleCue>
+    ): List<SubtitleCue> {
+        require(original.size == edited.size && original.isNotEmpty() && translation.isNotEmpty())
+        if (translation.size == edited.size) return followReference(original, edited, offset, translation)
+
+        // Use the unedited times to match translations with different line breaks.
+        fun distance(first: SubtitleCue, second: SubtitleCue): Long {
+            val overlap = minOf(first.endMs, second.endMs) - maxOf(first.startMs, second.startMs)
+            return -overlap
+        }
+
+        val grouped = List(original.size) { mutableListOf<String>() }
+        for (cue in translation) {
+            val index = original.indices.minBy { distance(original[it], cue) }
+            grouped[index] += cue.text
+        }
+        val aligned = original.mapIndexed { index, cue ->
+            val text = grouped[index].joinToString("\n").ifEmpty {
+                translation.minBy { distance(cue, it) }.text
+            }
+            cue.copy(text = text)
+        }
+        return followReference(original, edited, offset, aligned)
+    }
+
+    fun writeArchive(file: File, subtitles: Map<String, List<SubtitleCue>>) {
+        ZipOutputStream(file.outputStream().buffered()).use { zip ->
+            for ((filename, cues) in subtitles) {
+                zip.putNextEntry(ZipEntry(filename))
+                zip.write(srt(cues).toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+            }
+        }
+    }
+
     private fun stamp(ms: Long) = String.format(Locale.ROOT, "%02d:%02d:%02d,%03d",
         ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60, ms % 1000)
 
@@ -82,24 +123,22 @@ internal object SubtitleCorrection {
         check(directory.mkdirs())
         try {
             val title = track.title.replace(Regex("[^\\p{L}\\p{N} .()_-]"), "_").take(140)
-            val uris = ArrayList(languages.map { subtitle ->
-                val current = subtitle.language == selected.language
-                val target = if (current) edited else OnlineSubtitles.load(subtitle)
-                val revised = followReference(original, edited, offset, target)
+            val entries = languages.associate { subtitle ->
+                val target = if (subtitle.language == selected.language) edited else OnlineSubtitles.load(subtitle)
+                val revised = forExport(original, edited, offset, target)
                 val marker = if (subtitle.original) "_original_" else "_"
-                val file = File(directory, "$title$marker${subtitle.language}.srt")
-                file.writeText(srt(revised), Charsets.UTF_8)
-                FileProvider.getUriForFile(context, "${context.packageName}.updates", file)
-            })
-            Intent(Intent.ACTION_SEND_MULTIPLE).apply {
-                type = "application/octet-stream"
+                "$title$marker${subtitle.language}.srt" to revised
+            }
+            val archive = File(directory, "${title}_legendas.zip")
+            writeArchive(archive, entries)
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", archive)
+            Intent(Intent.ACTION_SEND).apply {
+                type = "application/zip"
                 putExtra(Intent.EXTRA_EMAIL, arrayOf("bandasolasias@gmail.com"))
                 putExtra(Intent.EXTRA_SUBJECT, "Correção de sincronização: ${track.title}")
-                putExtra(Intent.EXTRA_TEXT, "${track.artist} — ${track.album}\nFaixa: ${track.title}\nAnexos SRT para revisão.")
-                putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
-                clipData = ClipData.newUri(context.contentResolver, "Legendas SRT", uris.first()).apply {
-                    uris.drop(1).forEach { addItem(ClipData.Item(it)) }
-                }
+                putExtra(Intent.EXTRA_TEXT, "${track.artist} — ${track.album}\nFaixa: ${track.title}\nLegendas SRT no ZIP anexo para revisão.")
+                putExtra(Intent.EXTRA_STREAM, uri)
+                clipData = ClipData.newUri(context.contentResolver, "Legendas SRT", uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
         } catch (error: Exception) {
