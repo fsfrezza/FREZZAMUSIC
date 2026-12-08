@@ -551,7 +551,16 @@ private fun HomeScreen(local: List<Track>, remote: List<Track>, user: UserLibrar
     LazyColumn(contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             if (BuildConfig.PROJECT_MODE == "FREZZAMUSIC") {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.launcher_artwork),
+                        contentDescription = null,
+                        modifier = Modifier.size(112.dp)
+                    )
                     Surface(color = Color.White, shape = RoundedCornerShape(12.dp)) {
                         Image(
                             painter = painterResource(R.drawable.frezzamusic_wordmark),
