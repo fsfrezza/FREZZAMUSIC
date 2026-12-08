@@ -11,10 +11,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import android.Manifest
 import android.os.Build
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -549,10 +551,17 @@ private fun HomeScreen(local: List<Track>, remote: List<Track>, user: UserLibrar
     LazyColumn(contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             if (BuildConfig.PROJECT_MODE == "FREZZAMUSIC") {
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(painterResource(com.frezzamusic.app.R.drawable.frezzamusic_logo), contentDescription="FREZZAMUSIC", tint=Color.Unspecified, modifier=Modifier.size(132.dp))
-                    Text("FREZZAMUSIC", style=MaterialTheme.typography.headlineMedium, fontWeight=FontWeight.Black)
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Surface(color = Color.White, shape = RoundedCornerShape(12.dp)) {
+                        Image(
+                            painter = painterResource(R.drawable.frezzamusic_wordmark),
+                            contentDescription = "FREZZAMUSIC",
+                            modifier = Modifier.width(300.dp).padding(horizontal = 14.dp, vertical = 12.dp),
+                            contentScale = ContentScale.FillWidth
+                        )
+                    }
                 }
+                Spacer(Modifier.height(8.dp))
             } else Text(if(BuildConfig.PROJECT_MODE=="SOLASIAS") "SOLASIAS" else BuildConfig.ARTIST_FILTER, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black)
             Text("${local.size} locais • ${remote.size} online • ${favorites.size} favoritas", style=MaterialTheme.typography.bodySmall, modifier=Modifier.fillMaxWidth(), textAlign=TextAlign.Center)
         }
