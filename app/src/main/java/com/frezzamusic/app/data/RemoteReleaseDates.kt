@@ -32,6 +32,7 @@ internal class RemoteReleaseDates(context:Context) {
   }
  }
  suspend fun album(album:RawAlbum,force:Boolean):RawAlbum {
+  if (album.folderDate != null) return album
   val dates=mutableMapOf<String,String>()
   for((id,_) in album.tracks){
    read(id,force)?.let{dates[id]=it}

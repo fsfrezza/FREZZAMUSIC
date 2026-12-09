@@ -1,5 +1,8 @@
 package com.frezzamusic.app
 
+import com.frezzamusic.app.diagnostics.CrashReports
+import com.frezzamusic.app.links.SharedLinkRouter
+import com.frezzamusic.app.links.SharedContent
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -8,6 +11,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import android.Manifest
 import android.os.Build
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -48,6 +52,15 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 
 class MainActivity : ComponentActivity() {
+    private var sharedUri by mutableStateOf<Uri?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (SharedLinkRouter.forward(this, intent.data)) { finish(); return }
+        sharedUri = intent.data ?: FrezzaNotifications.contentUri(intent)
+    }
+
     private lateinit var folders: FolderMusicRepository
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     private var mediaPermissionResult: ((Boolean) -> Unit)? = null
@@ -82,12 +95,18 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashReports.install(applicationContext)
+        if (SharedLinkRouter.forward(this, intent?.data)) { finish(); return }
+        sharedUri = intent?.data ?: FrezzaNotifications.contentUri(intent)
+        FrezzaNotifications.register(this)
         folders = FolderMusicRepository(this)
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         setContent {
             FrezzaTheme {
                 FrezzaMusicApp(
                     repo = folders,
+                    sharedUri = sharedUri,
+                    consumeSharedUri = { sharedUri = null },
                     requestFolderWrite = { track, callback ->
                         val target = Uri.parse(track.uri)
                         val matching = folders.folders().firstOrNull { tree ->
@@ -116,8 +135,20 @@ class MainActivity : ComponentActivity() {
 enum class AppTab { HOME, LIBRARY, ONLINE, PLAYLISTS, MORE }
 
 @Composable
-fun FrezzaMusicApp(repo: FolderMusicRepository, requestFolderWrite: (Track, (Uri?) -> Unit) -> Unit, pickFolder: ((() -> Unit)) -> Unit, pickArtistImage: (((Uri) -> Unit)) -> Unit, requestMediaAccess: ((Boolean) -> Unit) -> Unit, requestVisualizerAccess: ((Boolean) -> Unit) -> Unit) {
+fun FrezzaMusicApp(repo: FolderMusicRepository, sharedUri: Uri?, consumeSharedUri: () -> Unit, requestFolderWrite: (Track, (Uri?) -> Unit) -> Unit, pickFolder: ((() -> Unit)) -> Unit, pickArtistImage: (((Uri) -> Unit)) -> Unit, requestMediaAccess: ((Boolean) -> Unit) -> Unit, requestVisualizerAccess: ((Boolean) -> Unit) -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    var pendingCrash by remember { mutableStateOf(CrashReports.hasPending(context)) }
+    if(pendingCrash) AlertDialog(
+        onDismissRequest={ CrashReports.acknowledge(context); pendingCrash=false },
+        title={Text("Falha encontrada na execução anterior")},
+        text={Text("Um relatório técnico foi salvo neste dispositivo. Você pode enviá-lo por e-mail, WhatsApp ou outro aplicativo. Nenhum dado será enviado sem sua autorização.")},
+        confirmButton={TextButton(onClick={
+            CrashReports.share(context)
+            CrashReports.acknowledge(context)
+            pendingCrash=false
+        }) { Text("Compartilhar relatório") }},
+        dismissButton={TextButton(onClick={CrashReports.acknowledge(context);pendingCrash=false}) {Text("Agora não")}}
+    )
     val user = remember { UserLibraryRepository(context) }
     val metadata = remember { MetadataConflictRepository(context) }
     var showConflictReview by remember { mutableStateOf(false) }
@@ -153,6 +184,7 @@ fun FrezzaMusicApp(repo: FolderMusicRepository, requestFolderWrite: (Track, (Uri
     var selectedAlbum by remember { mutableStateOf<Album?>(null) }
     var query by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
+    var catalogLoaded by remember { mutableStateOf(false) }
     val liveCatalog = remember { LiveDriveCatalog(context) }
     var catalogStatus by remember { mutableStateOf(liveCatalog.status()) }
     var automaticCatalogCheck by remember { mutableStateOf(settings.autoCatalogCheck) }
@@ -172,6 +204,91 @@ fun FrezzaMusicApp(repo: FolderMusicRepository, requestFolderWrite: (Track, (Uri
         playback.onChanged = { changeCounter++ }
         playback.connect()
         onDispose { playback.release() }
+    }
+
+    val appUpdates = remember { AppUpdateRepository() }
+    val updateInstaller = remember(context) { AppUpdateInstaller(context) }
+    var downloadingUpdate by remember { mutableStateOf(false) }
+    var pendingAppUpdate by remember { mutableStateOf<AppRelease?>(null) }
+    var checkingAppUpdate by remember { mutableStateOf(false) }
+    var appUpdateStatus by remember { mutableStateOf("") }
+    var offeredAppVersion by remember { mutableIntStateOf(0) }
+    suspend fun checkAppUpdate(manual: Boolean = false) {
+        if (checkingAppUpdate || downloadingUpdate) return
+        checkingAppUpdate = true
+        if (manual) appUpdateStatus = "Verificando nova versão…"
+        try {
+            val release = appUpdates.check(BuildConfig.APPLICATION_ID, BuildConfig.VERSION_CODE)
+            appUpdateStatus = if (release == null) "Você está usando a versão mais recente." else "Versão ${release.versionName} disponível."
+            if (release != null && (manual || release.versionCode != offeredAppVersion)) {
+                offeredAppVersion = release.versionCode
+                pendingAppUpdate = release
+            }
+        } catch (error: kotlinx.coroutines.CancellationException) { throw error }
+        catch (_: Exception) { if (manual) appUpdateStatus = "Não foi possível verificar. Confira a conexão e tente novamente." }
+        finally { checkingAppUpdate = false }
+    }
+    val checkAppUpdateManually: () -> Unit = { editScope.launch { checkAppUpdate(manual = true) }; Unit }
+    pendingAppUpdate?.let { release ->
+        AlertDialog(
+            onDismissRequest = { if (!downloadingUpdate) pendingAppUpdate = null },
+            title = { Text("Nova versão disponível") },
+            text = {
+                if (downloadingUpdate) {
+                    Column {
+                        Text("Baixando e verificando o APK…")
+                        LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 12.dp))
+                    }
+                } else {
+                    Text("A versão ${release.versionName} está disponível. Se o Android pedir autorização para instalar apps desta fonte, habilite-a e volte para tocar em Baixar e atualizar. Seus dados serão mantidos.")
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !downloadingUpdate, onClick = {
+                    if (!context.packageManager.canRequestPackageInstalls()) {
+                        val settings = Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)
+                            .setData(Uri.parse("package:${context.packageName}"))
+                        try {
+                            context.startActivity(settings)
+                        } catch (_: android.content.ActivityNotFoundException) {
+                            appUpdateStatus = "Abra o APK pelo Drive para atualizar."
+                            pendingAppUpdate = null
+                        }
+                        return@TextButton
+                    }
+                    downloadingUpdate = true
+                    editScope.launch {
+                        try {
+                            val install = updateInstaller.prepare(release)
+                            context.startActivity(install)
+                            pendingAppUpdate = null
+                            appUpdateStatus = "Confirme a atualização no Android."
+                        } catch (error: kotlinx.coroutines.CancellationException) {
+                            throw error
+                        } catch (_: Exception) {
+                            pendingAppUpdate = null
+                            appUpdateStatus = "Não foi possível preparar a atualização. Confira a conexão e tente novamente."
+                        } finally {
+                            downloadingUpdate = false
+                        }
+                    }
+                }) { Text("Baixar e atualizar") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(enabled = !downloadingUpdate, onClick = {
+                        try {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(release.downloadUrl)))
+                            pendingAppUpdate = null
+                        } catch (_: android.content.ActivityNotFoundException) {
+                            pendingAppUpdate = null
+                            appUpdateStatus = "Não foi possível abrir o download no Drive."
+                        }
+                    }) { Text("Abrir no Drive") }
+                    TextButton(enabled = !downloadingUpdate, onClick = { pendingAppUpdate = null }) { Text("Depois") }
+                }
+            }
+        )
     }
 
     suspend fun refreshLibrary(online: Boolean = false) {
@@ -194,20 +311,25 @@ fun FrezzaMusicApp(repo: FolderMusicRepository, requestFolderWrite: (Track, (Uri
             if (metadata.pending().isNotEmpty()) showConflictNotice = true
         } catch (error: kotlinx.coroutines.CancellationException) { throw error }
         catch (_: Exception) { catalogStatus = "A atualização não foi concluída. Tente novamente." }
-        finally { loading = false }
+        finally { loading = false; catalogLoaded = true }
     }
 
-    LaunchedEffect(Unit) { refreshLibrary(online = !liveCatalog.hasCatalog(BuildConfig.ARTIST_FILTER)) }
+    LaunchedEffect(Unit) {
+        val hasCatalog = liveCatalog.hasCatalog(BuildConfig.ARTIST_FILTER)
+        if (hasCatalog) liveCatalog.repairCachedDates(BuildConfig.ARTIST_FILTER)
+        refreshLibrary(online = !hasCatalog)
+    }
     LaunchedEffect(changeCounter) {
         if (changeCounter > 0) refreshLibrary()
     }
-    val refreshAll: () -> Unit = { pendingCatalog = null; editScope.launch { refreshLibrary(online = true) }; Unit }
+    val refreshAll: () -> Unit = { pendingCatalog = null; editScope.launch { checkAppUpdate() }; editScope.launch { refreshLibrary(online = true) }; Unit }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(lifecycleOwner, automaticCatalogCheck) {
         if (!automaticCatalogCheck) return@LaunchedEffect
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             CatalogAutoCheck.afterOpen {
+                launch { checkAppUpdate() }
                 // A new foreground session restarts the 30-second timer. Never run alongside a refresh.
                 while (loading) kotlinx.coroutines.delay(250)
                 if (pendingCatalog == null) {
@@ -242,19 +364,57 @@ fun FrezzaMusicApp(repo: FolderMusicRepository, requestFolderWrite: (Track, (Uri
     val controller = playback.controller
     val currentTrack = allTracks.find { it.id == controller?.currentMediaItem?.mediaId }
 
+    var sharedTrack by remember { mutableStateOf<Track?>(null) }
+    var linkError by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(sharedUri, visibleArtists, loading, catalogLoaded) {
+        val uri = sharedUri ?: return@LaunchedEffect
+        val target = SharedContent.parse(uri)
+        if (target == null) {
+            linkError = "Link de música ou álbum inválido."
+            consumeSharedUri()
+        } else if (BuildConfig.ARTIST_FILTER.isNotBlank() && !BuildConfig.ARTIST_FILTER.equals(target.artist, true)) {
+            linkError = "Este conteúdo pertence a outro projeto. Abra o link no FREZZAMUSIC ou no aplicativo da banda."
+            consumeSharedUri()
+        } else if (!loading && catalogLoaded) {
+            val albums = visibleArtists.filter { it.name.equals(target.artist, true) }.flatMap { it.albums }
+            val found = albums.filter { a ->
+                if (target.kind == "album") a.tracks.any { it.folder?.let { id -> SharedContent.matches(target, id) } == true }
+                else a.tracks.any { it.remoteFileId?.let { id -> SharedContent.matches(target, id) } == true }
+            }.singleOrNull()
+            if (found != null) {
+                tab = AppTab.ONLINE
+                playerExpanded = false
+                selectedAlbum = found
+                sharedTrack = if (target.kind == "track") found.tracks.first { it.remoteFileId?.let { id -> SharedContent.matches(target, id) } == true } else null
+            } else linkError = "Conteúdo não encontrado. Atualize a biblioteca e abra o link novamente."
+            consumeSharedUri()
+        }
+    }
+    if (sharedTrack != null) {
+        val track = sharedTrack!!
+        AlertDialog(onDismissRequest = { sharedTrack = null }, title = { Text(track.title) },
+            text = { Text(track.artist + " • " + track.album) },
+            confirmButton = { TextButton(enabled = controller != null, onClick = {
+                playback.play(track, selectedAlbum?.tracks ?: listOf(track))
+                fullPlayerPage = 0; playerExpanded = true; sharedTrack = null
+            }) { Text("Ouvir música") } },
+            dismissButton = { TextButton(onClick = { sharedTrack = null }) { Text("Ver álbum") } })
+    }
+    if (linkError != null) AlertDialog(onDismissRequest = { linkError = null },
+        title = { Text("Link compartilhado") }, text = { Text(linkError!!) },
+        confirmButton = { TextButton(onClick = { linkError = null; refreshAll() }) { Text("Atualizar biblioteca") } },
+        dismissButton = { TextButton(onClick = { linkError = null }) { Text("Fechar") } })
+
     Scaffold(
         bottomBar = {
+          if (!playerExpanded || showPurchase) {
             Column {
-                if(playerExpanded && fullPlayerPage==0) {
-                    PlayerTransportBar(playback, controller?.isPlaying == true)
-                } else {
-                    MiniPlayer(
-                        track = currentTrack,
-                        playing = controller?.isPlaying == true,
-                        toggle = playback::toggle,
-                        expand = { if (currentTrack != null) { fullPlayerPage=0; playerExpanded = true } }
-                    )
-                }
+                MiniPlayer(
+                    track = currentTrack,
+                    playing = controller?.isPlaying == true,
+                    toggle = playback::toggle,
+                    expand = { if (currentTrack != null) { fullPlayerPage=0; playerExpanded = true } }
+                )
                 NavigationBar {
                     val tabs = listOf(
                         AppTab.HOME to Icons.Default.Home,
@@ -268,22 +428,23 @@ fun FrezzaMusicApp(repo: FolderMusicRepository, requestFolderWrite: (Track, (Uri
                             selected = tab == item,
                             onClick = { tab = item; selectedAlbum = null; playerExpanded = false },
                             icon = { Icon(icon, contentDescription = null) },
-                            label = { Text(when(item){ AppTab.HOME -> "Início"; AppTab.LIBRARY -> "Locais"; AppTab.ONLINE -> if (BuildConfig.PROJECT_MODE == "SOLASIAS") "SOLASIAS" else BuildConfig.ARTIST_FILTER.ifBlank { "Externas" }; AppTab.PLAYLISTS -> "Listas"; AppTab.MORE -> "Mais" }, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) }
+                            label = { Text(when(item){ AppTab.HOME -> "Início"; AppTab.LIBRARY -> "Locais"; AppTab.ONLINE -> if (BuildConfig.PROJECT_MODE == "SOLASIAS") "SOLASIAS" else BuildConfig.ARTIST_FILTER.ifBlank { "Online" }; AppTab.PLAYLISTS -> "Listas"; AppTab.MORE -> "Mais" }, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) }
                         )
                     }
                 }
             }
+          }
         }
     ) { padding ->
         Box(modifier = Modifier.padding(padding)) {
             when (tab) {
-                AppTab.HOME -> HomeScreen(visibleLocalTracks, remoteTracks, user, allTracks, { playback.play(it, allTracks); fullPlayerPage=0; playerExpanded=true }, { track -> playback.play(track, allTracks, playback.resumePosition(track.id)); fullPlayerPage=0; playerExpanded=true }, playback.lastTrackId()) { tab = AppTab.ONLINE }
-                AppTab.LIBRARY -> LibraryScreen(visibleLocalTracks, query, { query = it }, { playback.play(it, visibleLocalTracks); fullPlayerPage=0; playerExpanded=true }, user, pickArtistImage, onEdit = { editingTrack = it })
+                AppTab.HOME -> HomeScreen(visibleLocalTracks, remoteTracks, user, allTracks, { CrashReports.action("play_from_home"); playback.play(it, allTracks); fullPlayerPage=0; playerExpanded=true }, { track -> playback.play(track, allTracks, playback.resumePosition(track.id)); fullPlayerPage=0; playerExpanded=true }, playback.lastTrackId()) { tab = AppTab.ONLINE }
+                AppTab.LIBRARY -> LibraryScreen(visibleLocalTracks, query, { query = it }, { CrashReports.action("play_from_library"); playback.play(it, visibleLocalTracks); fullPlayerPage=0; playerExpanded=true }, user, pickArtistImage, onEdit = { editingTrack = it })
                 AppTab.ONLINE -> OnlineScreen(visibleArtists, selectedAlbum, { selectedAlbum = it }, { selectedAlbum = null }, { track, album -> playback.play(track, album.tracks); fullPlayerPage=0; playerExpanded=true }, user, downloads, { track, album -> purchaseInitialTrack=track; purchaseInitialAlbum=album; showPurchase=true }, refresh = refreshAll, refreshing = loading || checkingCatalog, catalogStatus = catalogStatus)
                 AppTab.PLAYLISTS -> CollectionsScreen(user, allTracks, playback, onPlay = { track, tracks -> playback.play(track, tracks); fullPlayerPage=0; playerExpanded=true })
-                AppTab.MORE -> MoreScreen(roots, { pickFolder { changeCounter++ } }, { repo.remove(it); changeCounter++ }, refreshAll, downloads, settings, playback, onMyPurchases = { showMyPurchases = true }, refreshing = loading || checkingCatalog, catalogStatus = catalogStatus, automaticCheck = automaticCatalogCheck, setAutomaticCheck = { enabled -> automaticCatalogCheck = enabled; settings.autoCatalogCheck = enabled })
+                AppTab.MORE -> MoreScreen(roots, { pickFolder { changeCounter++ } }, { repo.remove(it); changeCounter++ }, refreshAll, downloads, settings, playback, onMyPurchases = { showMyPurchases = true }, refreshing = loading || checkingCatalog, catalogStatus = catalogStatus, automaticCheck = automaticCatalogCheck, setAutomaticCheck = { enabled -> automaticCatalogCheck = enabled; settings.autoCatalogCheck = enabled }, checkAppUpdate = checkAppUpdateManually, checkingAppUpdate = checkingAppUpdate, appUpdateStatus = appUpdateStatus)
             }
-            pendingCatalog?.let { preview ->
+            pendingCatalog?.takeIf { pendingAppUpdate == null }?.let { preview ->
                 AlertDialog(
                     onDismissRequest = { pendingCatalog = null; catalogStatus = "Atualização adiada. Sua biblioteca foi mantida." },
                     title = { Text("Atualizar a biblioteca?") },
@@ -333,7 +494,7 @@ fun FrezzaMusicApp(repo: FolderMusicRepository, requestFolderWrite: (Track, (Uri
                     MetadataConflictReview(metadata, onClose = { showConflictReview = false }, onApplied = { metadataRevision++ })
                 }
             }
-            if (showConflictNotice && !showConflictReview) AlertDialog(
+            if (showConflictNotice && !showConflictReview && pendingAppUpdate == null && pendingCatalog == null) AlertDialog(
                 onDismissRequest = { showConflictNotice = false },
                 title = { Text("Alterações encontradas") },
                 text = { Text("Existem "+metadata.pending().size+" divergências entre suas edições e as fontes. Suas edições foram preservadas.") },
@@ -380,7 +541,7 @@ private fun HomeScreen(local: List<Track>, remote: List<Track>, user: UserLibrar
     LaunchedEffect(remote,rankingRefresh) {
         if(remote.isEmpty()) { rankingStatus="Carregando catálogo para os rankings…"; return@LaunchedEffect }
         while(kotlinx.coroutines.currentCoroutineContext().isActive) {
-            try { rankingSnapshot=rankingsRepository.rankings(remote); rankingStatus="Contagem de todos os ouvintes dos três apps." }
+            try { rankingSnapshot=rankingsRepository.rankings(remote); rankingStatus="Reproduções qualificadas registradas no ranking global." }
             catch(error:kotlinx.coroutines.CancellationException){throw error}
             catch(_:Exception){rankingStatus=if(rankingSnapshot==null) "Não foi possível carregar os rankings. Tente atualizar." else "Sem conexão. Mostrando o último ranking obtido nesta sessão."}
             kotlinx.coroutines.delay(30_000)
@@ -389,10 +550,15 @@ private fun HomeScreen(local: List<Track>, remote: List<Track>, user: UserLibrar
     LazyColumn(contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             if (BuildConfig.PROJECT_MODE == "FREZZAMUSIC") {
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(painterResource(com.frezzamusic.app.R.drawable.frezzamusic_logo), contentDescription="FREZZAMUSIC", tint=Color.Unspecified, modifier=Modifier.size(132.dp))
-                    Text("FREZZAMUSIC", style=MaterialTheme.typography.headlineMedium, fontWeight=FontWeight.Black)
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Image(
+                        painter = painterResource(R.drawable.frezzamusic_wordmark),
+                        contentDescription = "FREZZAMUSIC",
+                        modifier = Modifier.width(300.dp).padding(horizontal = 14.dp, vertical = 8.dp),
+                        contentScale = ContentScale.FillWidth
+                    )
                 }
+                Spacer(Modifier.height(8.dp))
             } else Text(if(BuildConfig.PROJECT_MODE=="SOLASIAS") "SOLASIAS" else BuildConfig.ARTIST_FILTER, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black)
             Text("${local.size} locais • ${remote.size} online • ${favorites.size} favoritas", style=MaterialTheme.typography.bodySmall, modifier=Modifier.fillMaxWidth(), textAlign=TextAlign.Center)
         }
@@ -513,14 +679,15 @@ private fun LibraryScreen(tracks: List<Track>, query: String, setQuery: (String)
  val favorites=rememberFavorites(user)
 
     val modes=listOf("Músicas","Artistas","Álbuns","Pastas")
-    var mode by remember{mutableStateOf("Músicas")}; var sort by remember{mutableStateOf("Título")}; var ascending by remember{mutableStateOf(true)}; var artistFilter by remember{mutableStateOf("Todas")}; var artistMenu by remember{mutableStateOf(false)}; var sortMenu by remember{mutableStateOf(false)}
+    var mode by remember{mutableStateOf("Músicas")}; var trackSort by remember{mutableStateOf("Título")}; var albumSort by remember{mutableStateOf("Data")}; var ascending by remember{mutableStateOf(true)}; var artistFilter by remember{mutableStateOf("Todas")}; var artistMenu by remember{mutableStateOf(false)}; var sortMenu by remember{mutableStateOf(false)}
+    val sort = if (mode == "Álbuns") albumSort else trackSort
     val artistOptions=listOf("Todas")+tracks.map{it.artist}.distinct().sorted()
     val base=tracks.filter{artistFilter=="Todas"||it.artist==artistFilter}.filter{query.isBlank()||listOf(it.title,it.artist,it.album,it.genre.orEmpty()).any{s->s.contains(query,true)}}
     val filtered=base.sortedWith(when(sort){"Artista"->compareBy(String.CASE_INSENSITIVE_ORDER){it.artist};"Álbum"->compareBy(String.CASE_INSENSITIVE_ORDER){it.album};"Data"->compareBy<Track>{it.dateMs?:0L};else->compareBy(String.CASE_INSENSITIVE_ORDER){it.title}}).let{if(ascending)it else it.reversed()}
     Column {
       OutlinedTextField(query,setQuery,Modifier.fillMaxWidth().padding(12.dp),singleLine=true,label={Text("Buscar mídias locais")},leadingIcon={Icon(Icons.Default.Search,null)})
       if(mode=="Músicas"||mode=="Álbuns") Column(Modifier.padding(horizontal=12.dp)){
-        Row(verticalAlignment=Alignment.CenterVertically){Box(Modifier.weight(1f)){OutlinedButton(onClick={artistMenu=true},modifier=Modifier.fillMaxWidth()){Text(if(artistFilter=="Todas")"Todos os artistas" else artistFilter,maxLines=1,overflow=TextOverflow.Ellipsis);Icon(Icons.Default.ArrowDropDown,null)};DropdownMenu(artistMenu,{artistMenu=false}){artistOptions.forEach{a->DropdownMenuItem(text={Text(if(a=="Todas")"Todos os artistas" else a)},onClick={artistFilter=a;artistMenu=false})}}};Spacer(Modifier.width(8.dp));Box(Modifier.weight(1f)){OutlinedButton(onClick={sortMenu=true},modifier=Modifier.fillMaxWidth()){Text("Ordenar: $sort",maxLines=1);Icon(Icons.Default.ArrowDropDown,null)};DropdownMenu(sortMenu,{sortMenu=false}){listOf("Título","Artista","Álbum","Data").forEach{o->DropdownMenuItem(text={Text(o)},onClick={sort=o;sortMenu=false})}}};IconButton({ascending=!ascending}){Icon(if(ascending)Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,if(ascending)"Crescente" else "Decrescente")}}
+        Row(verticalAlignment=Alignment.CenterVertically){Box(Modifier.weight(1f)){OutlinedButton(onClick={artistMenu=true},modifier=Modifier.fillMaxWidth()){Text(if(artistFilter=="Todas")"Todos os artistas" else artistFilter,maxLines=1,overflow=TextOverflow.Ellipsis);Icon(Icons.Default.ArrowDropDown,null)};DropdownMenu(artistMenu,{artistMenu=false}){artistOptions.forEach{a->DropdownMenuItem(text={Text(if(a=="Todas")"Todos os artistas" else a)},onClick={artistFilter=a;artistMenu=false})}}};Spacer(Modifier.width(8.dp));Box(Modifier.weight(1f)){OutlinedButton(onClick={sortMenu=true},modifier=Modifier.fillMaxWidth()){Text("Ordenar: $sort",maxLines=1);Icon(Icons.Default.ArrowDropDown,null)};DropdownMenu(sortMenu,{sortMenu=false}){listOf("Título","Artista","Álbum","Data").forEach{o->DropdownMenuItem(text={Text(o)},onClick={if(mode=="Álbuns")albumSort=o else trackSort=o;sortMenu=false})}}};IconButton({ascending=!ascending}){Icon(if(ascending)Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,if(ascending)"Crescente" else "Decrescente")}}
       }
       ScrollableTabRow(modes.indexOf(mode)){modes.forEach{m->Tab(mode==m,{mode=m},text={Text(m,maxLines=1)})}}
       LazyColumn{when(mode){
@@ -539,18 +706,19 @@ private fun LibraryScreen(tracks: List<Track>, query: String, setQuery: (String)
 }
 @Composable
 private fun OnlineScreen(artists: List<Artist>, album: Album?, open: (Album) -> Unit, back: () -> Unit, play: (Track, Album) -> Unit, user: UserLibraryRepository, downloads: OfflineDownloadRepository, buy: (Track?, Album?) -> Unit, refresh: () -> Unit, refreshing: Boolean, catalogStatus: String) {
+ val shareContext = androidx.compose.ui.platform.LocalContext.current
  val favorites=rememberFavorites(user)
 
- val allAlbums=artists.flatMap{it.albums}; val tracks=allAlbums.flatMap{it.tracks}; var mode by remember{mutableStateOf("Álbuns")};var query by remember{mutableStateOf("")};var artistFilter by remember{mutableStateOf("Todas")};var artistMenu by remember{mutableStateOf(false)};var sort by remember{mutableStateOf("Título")};var ascending by remember{mutableStateOf(true)};var sortMenu by remember{mutableStateOf(false)}
+ val allAlbums=artists.flatMap{it.albums}; val tracks=allAlbums.flatMap{it.tracks}; var mode by remember{mutableStateOf("Álbuns")};var query by remember{mutableStateOf("")};var artistFilter by remember{mutableStateOf("Todas")};var artistMenu by remember{mutableStateOf(false)};var sort by remember{mutableStateOf("Data")};var ascending by remember{mutableStateOf(true)};var sortMenu by remember{mutableStateOf(false)}
  val artistOptions=listOf("Todas")+artists.map{it.name}.sorted()
- if(album!=null) LazyColumn(contentPadding=PaddingValues(16.dp)){item{TextButton(back){Icon(Icons.Default.ArrowBack,null);Text("Álbuns")};Card(Modifier.fillMaxWidth().aspectRatio(1f)){val art=album.artwork?:album.tracks.firstOrNull()?.artwork;if(!art.isNullOrBlank())AsyncImage(art,"Capa de "+album.title,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)else Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){Icon(Icons.Default.Album,null,Modifier.size(90.dp))}};Text(album.title,style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=12.dp));Text(album.artist)};items(album.tracks,key={it.id}){t->OnlineTrackRow(t,favorites.contains(t.id),{play(t,album)},{user.toggleFavorite(t)},downloads,{buy(t,album)})}}
+ if(album!=null) LazyColumn(contentPadding=PaddingValues(16.dp)){item{TextButton(back){Icon(Icons.Default.ArrowBack,null);Text("Álbuns")};Card(Modifier.fillMaxWidth().aspectRatio(1f)){val art=album.artwork?:album.tracks.firstOrNull()?.artwork;if(!art.isNullOrBlank())AsyncImage(art,"Capa de "+album.title,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)else Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){Icon(Icons.Default.Album,null,Modifier.size(90.dp))}};Text(album.title,style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=12.dp));Text(album.artist);SharedContent.albumUrl(album)?.let { link -> TextButton(onClick = { SharedContent.share(shareContext, album.artist + " — " + album.title, link) }) { Icon(Icons.Default.Share, null); Text(" Compartilhar álbum") } }};items(album.tracks,key={it.id}){t->OnlineTrackRow(t,favorites.contains(t.id),{play(t,album)},{user.toggleFavorite(t)},downloads,{buy(t,album)})}}
  else Column{
   Row(Modifier.fillMaxWidth().padding(horizontal=12.dp), verticalAlignment=Alignment.CenterVertically) {
    Text(catalogStatus, Modifier.weight(1f), style=MaterialTheme.typography.bodySmall)
    IconButton(onClick=refresh, enabled=!refreshing) { Icon(Icons.Default.Refresh, "Atualizar catálogo online") }
   }
 
-  OutlinedTextField(query,{query=it},Modifier.fillMaxWidth().padding(12.dp),singleLine=true,label={Text(if (BuildConfig.ARTIST_FILTER.isBlank()) "Buscar mídias externas" else "Buscar em ${if(BuildConfig.PROJECT_MODE=="SOLASIAS") "SOLASIAS" else BuildConfig.ARTIST_FILTER}")},leadingIcon={Icon(Icons.Default.Search,null)})
+  OutlinedTextField(query,{query=it},Modifier.fillMaxWidth().padding(12.dp),singleLine=true,label={Text(if (BuildConfig.ARTIST_FILTER.isBlank()) "Buscar músicas online" else "Buscar em ${if(BuildConfig.PROJECT_MODE=="SOLASIAS") "SOLASIAS" else BuildConfig.ARTIST_FILTER}")},leadingIcon={Icon(Icons.Default.Search,null)})
   if(mode=="Músicas"||mode=="Álbuns")Column(Modifier.padding(horizontal=12.dp)){Row(verticalAlignment=Alignment.CenterVertically){Box(Modifier.weight(1f)){OutlinedButton({artistMenu=true},modifier=Modifier.fillMaxWidth()){Text(if(artistFilter=="Todas")"Todos os artistas" else artistFilter,maxLines=1,overflow=TextOverflow.Ellipsis);Icon(Icons.Default.ArrowDropDown,null)};DropdownMenu(artistMenu,{artistMenu=false}){artistOptions.forEach{a->DropdownMenuItem(text={Text(if(a=="Todas")"Todos os artistas" else a)},onClick={artistFilter=a;artistMenu=false})}}};Spacer(Modifier.width(8.dp));Box(Modifier.weight(1f)){OutlinedButton({sortMenu=true},modifier=Modifier.fillMaxWidth()){Text("Ordenar: $sort",maxLines=1);Icon(Icons.Default.ArrowDropDown,null)};DropdownMenu(sortMenu,{sortMenu=false}){listOf("Título","Artista","Álbum","Data").forEach{o->DropdownMenuItem(text={Text(o)},onClick={sort=o;sortMenu=false})}}};IconButton({ascending=!ascending}){Icon(if(ascending)Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,if(ascending)"Crescente" else "Decrescente")}}}
   val modes=listOf("Músicas","Artistas","Álbuns");ScrollableTabRow(modes.indexOf(mode)){modes.forEach{m->Tab(mode==m,{mode=m},text={Text(m,maxLines=1)})}}
   val ft=tracks.filter{artistFilter=="Todas"||it.artist==artistFilter}.filter{query.isBlank()||listOf(it.title,it.artist,it.album).any{s->s.contains(query,true)}}.sortedWith(when(sort){"Artista"->compareBy(String.CASE_INSENSITIVE_ORDER){it.artist};"Álbum"->compareBy(String.CASE_INSENSITIVE_ORDER){it.album};"Data"->compareBy<Track>{it.dateMs?:0L};else->compareBy(String.CASE_INSENSITIVE_ORDER){it.title}}).let{if(ascending)it else it.reversed()}
@@ -618,7 +786,16 @@ private fun CollectionsScreen(user: UserLibraryRepository, all: List<Track>, pla
 }
 
 @Composable
-private fun MoreScreen(folders: List<Uri>, add: () -> Unit, remove: (Uri) -> Unit, refresh: () -> Unit, downloads: OfflineDownloadRepository, settings: SettingsRepository, playback: PlaybackController, onMyPurchases: () -> Unit, refreshing: Boolean, catalogStatus: String, automaticCheck: Boolean, setAutomaticCheck: (Boolean) -> Unit) {
+private fun MoreScreen(folders: List<Uri>, add: () -> Unit, remove: (Uri) -> Unit, refresh: () -> Unit, downloads: OfflineDownloadRepository, settings: SettingsRepository, playback: PlaybackController, onMyPurchases: () -> Unit, refreshing: Boolean, catalogStatus: String, automaticCheck: Boolean, setAutomaticCheck: (Boolean) -> Unit, checkAppUpdate: () -> Unit, checkingAppUpdate: Boolean, appUpdateStatus: String) {
+    val diagnosticContext = androidx.compose.ui.platform.LocalContext.current
+    var showDiagnostic by remember { mutableStateOf(false) }
+    if(showDiagnostic) AlertDialog(
+        onDismissRequest={showDiagnostic=false},
+        title={Text("Diagnóstico do aplicativo")},
+        text={Text("O relatório inclui versão, aparelho, erro capturado e rastreamento técnico quando disponível. Revise o conteúdo antes de enviar; nenhum envio é automático.")},
+        confirmButton={TextButton(onClick={CrashReports.share(diagnosticContext);showDiagnostic=false}){Text("Compartilhar")}},
+        dismissButton={TextButton(onClick={showDiagnostic=false}){Text("Fechar")}}
+    )
     var speed by remember { mutableFloatStateOf(settings.speed) }
     var crossfade by remember { mutableIntStateOf(settings.crossfadeSeconds) }
     var downloadRevision by remember { mutableIntStateOf(0) }
@@ -630,6 +807,11 @@ private fun MoreScreen(folders: List<Uri>, add: () -> Unit, remove: (Uri) -> Uni
     LazyColumn(contentPadding = PaddingValues(16.dp)) {
         item {
             Text("Configurações", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick={showDiagnostic=true}) {
+                Icon(Icons.Default.BugReport,null)
+                Text(" Diagnóstico · Exportar relatório")
+            }
             Spacer(Modifier.height(12.dp))
             Text("Biblioteca local e catálogo online", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text("Atualize as músicas do aparelho e os álbuns de Solasias e theFrezza no Drive.", style = MaterialTheme.typography.bodySmall)
@@ -643,9 +825,17 @@ private fun MoreScreen(folders: List<Uri>, add: () -> Unit, remove: (Uri) -> Uni
         item {
             ListItem(
                 headlineContent = { Text("Verificar atualizações automaticamente") },
-                supportingContent = { Text("Após 30 segundos ao abrir o app. A biblioteca só muda com sua confirmação.") },
+                supportingContent = { Text("Após 30 segundos ao abrir o app, verifica músicas, álbuns e uma nova versão do aplicativo. Alterações precisam da sua confirmação.") },
                 trailingContent = { Switch(checked = automaticCheck, onCheckedChange = setAutomaticCheck) }
             )
+        }
+        item {
+            Text("Atualização do aplicativo", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("Versão instalada: ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall)
+            if (appUpdateStatus.isNotBlank()) Text(appUpdateStatus, style = MaterialTheme.typography.bodySmall)
+            OutlinedButton(onClick = checkAppUpdate, enabled = !checkingAppUpdate) {
+                Text(if (checkingAppUpdate) "Verificando…" else "Verificar atualização do app")
+            }
         }
         items(folders, key = { it.toString() }) { uri ->
             ListItem(
@@ -682,6 +872,7 @@ private fun MoreScreen(folders: List<Uri>, add: () -> Unit, remove: (Uri) -> Uni
 
 @Composable
 private fun OnlineTrackRow(track: Track, favorite: Boolean, play: () -> Unit, toggleFavorite: () -> Unit, downloads: OfflineDownloadRepository, buy: () -> Unit) {
+    val shareContext = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     var state by remember(track.id) { mutableStateOf(downloads.state(track)) }
     var error by remember(track.id) { mutableStateOf<String?>(null) }
@@ -691,6 +882,7 @@ private fun OnlineTrackRow(track: Track, favorite: Boolean, play: () -> Unit, to
         leadingContent = { if (!track.artwork.isNullOrBlank()) AsyncImage(model=track.artwork,contentDescription=null,modifier=Modifier.size(48.dp),contentScale=ContentScale.Crop) else Icon(Icons.Default.Cloud, null) },
         trailingContent = {
             Row {
+                SharedContent.trackUrl(track)?.let { link -> IconButton(onClick = { SharedContent.share(shareContext, track.artist + " — " + track.title, link) }) { Icon(Icons.Default.Share, "Compartilhar música") } }
                 IconButton(onClick = buy) { Icon(Icons.Default.Download, "Opções de download") }
                 IconButton(onClick = toggleFavorite) { Icon(if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, null) }
             }
